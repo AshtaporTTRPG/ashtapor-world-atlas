@@ -1,0 +1,285 @@
+:root {
+  --bg-main: #121315;
+  --card-bg: #1c1d21;
+  --cell-bg: #222429;
+  --cell-empty: #17181b;
+  --border-color: #383b42;
+  --text-main: #f5f5f5;
+  --text-muted: #9aa0a6;
+  --gold: #ffca64;
+  --purple: #c59aff;
+  --blue: #82b1ff;
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: #0c0e12;
+  color: #e2e8f0;
+}
+
+.font-serif-title {
+  font-family: 'Cinzel', serif;
+}
+
+.font-mono-math {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Scrollbar styling */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: #12151c;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #2b3242;
+  border-radius: 4px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #3d465c;
+}
+
+/* ========================================================= */
+/* LEAFLET MAP STYLING                                       */
+/* ========================================================= */
+#map-container {
+  background: #07080a;
+}
+
+.leaflet-container {
+  background: #07080a !important;
+  font-family: 'Inter', sans-serif;
+}
+
+.leaflet-image-layer {
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: high-quality;
+}
+
+.custom-map-marker {
+  background: transparent !important;
+  border: none !important;
+}
+
+.leaflet-popup-content-wrapper {
+  background: #141822 !important;
+  color: #e2e8f0 !important;
+  border: 1px solid #334155;
+  border-radius: 12px !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.75) !important;
+  padding: 4px !important;
+}
+
+.leaflet-popup-tip {
+  background: #141822 !important;
+  border: 1px solid #334155;
+}
+
+.leaflet-popup-close-button {
+  color: #94a3b8 !important;
+  padding: 6px !important;
+}
+.leaflet-popup-close-button:hover {
+  color: #f87171 !important;
+}
+
+.pin-pulse {
+  animation: pinDrop 0.28s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+@keyframes pinDrop {
+  0% {
+    transform: translateY(-18px) scale(0.5);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+/* ========================================================= */
+/* ASHTAPOR CALENDAR STYLING                                 */
+/* ========================================================= */
+.season-container {
+  width: 100%;
+  margin-bottom: 44px;
+}
+
+.season-heading {
+  border-bottom: 2px solid var(--border-color);
+  padding-bottom: 10px;
+  margin-bottom: 20px;
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-family: 'Cinzel', serif;
+  color: #ffca64;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.season-heading span {
+  font-family: 'Inter', sans-serif;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  font-weight: normal;
+}
+
+.month-card {
+  background-color: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 18px;
+  margin-bottom: 28px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+.month-header {
+  margin-bottom: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.month-title {
+  font-size: 1.2rem;
+  font-weight: 700;
+  font-family: 'Cinzel', serif;
+  color: var(--text-main);
+}
+
+.month-meta {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  border-top: 1px solid var(--border-color);
+  border-left: 1px solid var(--border-color);
+}
+
+.col-header {
+  background-color: #17181b;
+  padding: 8px 4px;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-right: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.cell {
+  background-color: var(--cell-bg);
+  min-height: 108px;
+  position: relative;
+  padding: 7px 8px;
+  box-sizing: border-box;
+  border-right: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cell:hover:not(.empty) {
+  background-color: #292c33;
+}
+
+.cell.empty {
+  background-color: var(--cell-empty);
+  cursor: default;
+}
+
+.cell.current-campaign-day {
+  background-color: rgba(255, 202, 100, 0.12);
+  box-shadow: inset 0 0 0 2px #ffca64;
+}
+
+.cell-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.day-num {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.badge {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.cell-events-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.event-tag {
+  font-size: 0.7rem;
+  line-height: 1.25;
+  font-weight: 500;
+  border-radius: 4px;
+  padding: 3px 5px;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.event-holiday {
+  background: rgba(255, 202, 100, 0.16);
+  color: var(--gold);
+  border: 1px solid rgba(255, 202, 100, 0.28);
+}
+
+.event-eclipse {
+  background: rgba(197, 154, 255, 0.16);
+  color: var(--purple);
+  border: 1px solid rgba(197, 154, 255, 0.28);
+}
+
+.event-sanctus {
+  background: rgba(130, 177, 255, 0.12);
+  color: var(--blue);
+  border: 1px solid rgba(130, 177, 255, 0.22);
+}
+
+.event-personal {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+@media (max-width: 720px) {
+  .cell {
+    min-height: 86px;
+    padding: 5px;
+  }
+  .col-header {
+    font-size: 0.65rem;
+  }
+  .event-tag {
+    font-size: 0.63rem;
+    padding: 2px 4px;
+  }
+}
