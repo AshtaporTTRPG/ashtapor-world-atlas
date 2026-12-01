@@ -32,8 +32,8 @@
           <h1 class="text-sm sm:text-base font-extrabold font-serif-title text-amber-300 tracking-wide leading-tight">
             Ashtapor World Atlas
           </h1>
-          <p id="header-campaign-date" class="text-[10px] font-mono-math text-slate-400 leading-tight">
-            Year 299 PS · 240 Days · 6-Day Weeks
+          <p class="text-[10px] font-mono-math text-slate-400 leading-tight">
+            240 Days · 12 Months · 6-Day Weeks
           </p>
         </div>
       </div>
@@ -67,7 +67,7 @@
         type="button"
         onclick="exportAtlasBackup()"
         class="px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition flex items-center gap-1 cursor-pointer"
-        title="Download personal map pins and calendar notes as a JSON backup"
+        title="Download personal map pins and calendar pins as a JSON backup"
       >
         <span>⬇️</span>
         <span class="hidden sm:inline">Export JSON</span>
@@ -75,7 +75,7 @@
 
       <label
         class="px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition flex items-center gap-1 cursor-pointer"
-        title="Restore personal map pins and calendar notes from a JSON backup"
+        title="Restore personal map pins and calendar pins from a JSON backup"
       >
         <span>⬆️</span>
         <span class="hidden sm:inline">Import JSON</span>
@@ -87,7 +87,7 @@
         id="btn-toggle-journal"
         onclick="toggleSidebar()"
         class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-semibold transition flex items-center gap-1 cursor-pointer"
-        title="Open Pin & Event Journal"
+        title="Open Pin Journal"
       >
         <span>📜</span>
         <span>Journal (<span id="header-pin-count">0</span>)</span>
@@ -139,7 +139,7 @@
         </button>
       </div>
 
-      <!-- Right: MapGenie-Style Category Toggle Chips -->
+      <!-- Right: Category Toggle Chips -->
       <div id="map-category-pills" class="flex items-center gap-1 overflow-x-auto max-w-full pb-0.5 sm:pb-0">
         <!-- Rendered dynamically by app.js -->
       </div>
@@ -157,10 +157,10 @@
         <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
           <div>
             <h2 id="sidebar-map-heading" class="text-sm font-bold font-serif-title text-slate-100 flex items-center gap-1.5">
-              <span>📜</span> Map Pin Directory
+              <span>📜</span> Pin Directory
             </h2>
             <p id="sidebar-map-subheading" class="text-[11px] text-slate-400">
-              Click any pin to pan & inspect notes
+              Click any pin to focus & inspect notes
             </p>
           </div>
           <button
@@ -206,7 +206,7 @@
     <!-- Calendar Control Sub-Bar -->
     <div class="border-b border-slate-800 bg-[#17191e] px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
       <!-- Year Navigation -->
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
         <button
           type="button"
           onclick="changeCalendarYear(-1)"
@@ -231,15 +231,16 @@
 
         <button
           type="button"
-          onclick="jumpToCampaignDate()"
-          class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-semibold transition cursor-pointer"
-          title="Jump to Current Campaign Date"
+          onclick="jumpToCampaignStart()"
+          class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-semibold transition cursor-pointer flex items-center gap-1"
+          title="Jump to Campaign 3 Start (Terra 2, Year 295 PS)"
         >
-          📍 Current Date
+          <span>🚩</span>
+          <span>Campaign 3 Start</span>
         </button>
       </div>
 
-      <!-- Season Quick-Jump & Legend -->
+      <!-- Season Quick-Jump & Hint -->
       <div class="flex flex-wrap items-center gap-2 text-[11px]">
         <div class="flex items-center gap-1">
           <button type="button" onclick="scrollToSeason('season-0')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">Spring</button>
@@ -249,7 +250,7 @@
         </div>
 
         <span class="text-slate-500 hidden lg:inline">|</span>
-        <span class="text-slate-400 hidden md:inline">Click any day to drop a calendar pin/note</span>
+        <span class="text-slate-400 hidden md:inline">Click any day to drop a pin</span>
       </div>
     </div>
 
@@ -278,7 +279,7 @@
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <div>
           <h3 id="modal-title" class="text-sm font-bold text-slate-100 font-serif-title flex items-center gap-1.5">
-            <span>📍</span> Place New Landmark Pin
+            <span>📍</span> Place New Map Pin
           </h3>
           <p id="modal-map-indicator" class="text-[11px] text-amber-400">Map: Continent of Durin</p>
         </div>
@@ -287,7 +288,7 @@
 
       <form onsubmit="event.preventDefault(); submitPinModal();" class="flex flex-col gap-3 text-xs">
         <div>
-          <label class="font-semibold text-slate-400 block mb-1">Location / Landmark Title</label>
+          <label class="font-semibold text-slate-400 block mb-1">Pin Title</label>
           <input
             type="text"
             id="pin-title-input"
@@ -298,22 +299,22 @@
         </div>
 
         <div>
-          <label class="font-semibold text-slate-400 block mb-1">Pin Category</label>
+          <label class="font-semibold text-slate-400 block mb-1">Category</label>
           <select
             id="pin-category-select"
             class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
           >
-            <option value="Town">🏰 Town / District</option>
-            <option value="Dungeon">⚔️ Dungeon / Danger</option>
-            <option value="Quest">📜 Quest / Rumor</option>
-            <option value="NPC">👤 NPC / Contact</option>
-            <option value="Shop">💎 Shop / Tavern</option>
-            <option value="Note">📍 Discovery / Note</option>
+            <option value="Location">🏰 Location</option>
+            <option value="NPC">👤 NPC</option>
+            <option value="Quest">📜 Quest</option>
+            <option value="Encounter">⚡ Encounter</option>
+            <option value="Trade">💰 Trade</option>
+            <option value="Note">📌 Note</option>
           </select>
         </div>
 
         <div>
-          <label class="font-semibold text-slate-400 block mb-1">Notes, Rumors & Lore</label>
+          <label class="font-semibold text-slate-400 block mb-1">Notes & Lore</label>
           <textarea
             id="pin-notes-input"
             rows="4"
@@ -335,7 +336,7 @@
   </div>
 
   <!-- ========================================================= -->
-  <!-- MODAL 2: CALENDAR DAY INSPECTOR & PERSONAL PINS/NOTES     -->
+  <!-- MODAL 2: CALENDAR DAY INSPECTOR & UNIFIED PINS            -->
   <!-- ========================================================= -->
   <div id="calendar-day-modal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4">
     <div class="bg-[#161a23] border border-slate-700 w-full max-w-lg rounded-2xl p-5 shadow-2xl flex flex-col gap-4 max-h-[88vh]">
@@ -345,7 +346,7 @@
             Ignis 1, Year 299 PS
           </h3>
           <p id="cal-modal-date-subtitle" class="text-[11px] text-slate-400">
-            Rubrus · Spring (Elemental Chaos)
+            Rubrus · Spring
           </p>
         </div>
         <button type="button" onclick="closeCalendarDayModal()" class="text-slate-400 hover:text-slate-200 text-base leading-none cursor-pointer">✕</button>
@@ -355,49 +356,61 @@
         <!-- Official World Events on this day -->
         <div id="cal-modal-official-section" class="space-y-1.5">
           <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            World Almanac & Celestial Events
+            World Almanac & Milestones
           </div>
           <div id="cal-modal-official-list" class="space-y-1.5"></div>
         </div>
 
-        <!-- Personal Pinned Notes on this day -->
+        <!-- Personal Pins on this day -->
         <div class="space-y-2">
           <div class="text-[10px] font-bold uppercase tracking-wider text-amber-400">
-            My Pinned Notes & Session Logs (Saved Locally)
+            My Pinned Entries (Saved Locally)
           </div>
           <div id="cal-modal-personal-list" class="space-y-2"></div>
         </div>
 
-        <!-- Add New Pin/Note to this Date -->
-        <form onsubmit="event.preventDefault(); addCalendarDayNote();" class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
+        <!-- Add New Pin to this Date -->
+        <form onsubmit="event.preventDefault(); addCalendarDayPin();" class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
           <div class="font-bold text-slate-200 flex items-center gap-1.5">
-            <span>📌</span>
-            <span>Drop Pin / Note on This Date</span>
+            <span>📍</span>
+            <span>Drop Pin on This Date</span>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <input
               type="text"
-              id="cal-note-title"
-              placeholder="Event or Note Title..."
+              id="cal-pin-title"
+              placeholder="Pin Title..."
               class="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100 focus:outline-none focus:border-amber-500"
               required
             />
             <select
-              id="cal-note-tag"
+              id="cal-pin-category"
               class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-amber-300 font-semibold focus:outline-none focus:border-amber-500 cursor-pointer"
             >
-              <option value="Session">🎲 Session Log</option>
-              <option value="Quest">📜 Quest Deadline</option>
-              <option value="Travel">🧭 Party Travel</option>
-              <option value="Note">📌 Personal Note</option>
+              <option value="Location">🏰 Location</option>
+              <option value="NPC">👤 NPC</option>
+              <option value="Quest">📜 Quest</option>
+              <option value="Encounter">⚡ Encounter</option>
+              <option value="Trade">💰 Trade</option>
+              <option value="Note" selected>📌 Note</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="text-[11px] text-slate-400 block mb-1">Linked Map (Optional)</label>
+            <select
+              id="cal-pin-map-link"
+              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-300 focus:outline-none focus:border-amber-500 cursor-pointer"
+            >
+              <option value="">None</option>
             </select>
           </div>
 
           <textarea
-            id="cal-note-body"
+            id="cal-pin-body"
             rows="3"
-            placeholder="Record what happened on this day, NPC meetings, travel progress, or reminders..."
+            placeholder="Record session events, NPC meetings, travel progress, or reminders..."
             class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200 focus:outline-none focus:border-amber-500 custom-scrollbar select-text"
           ></textarea>
 
@@ -406,7 +419,7 @@
               type="submit"
               class="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg transition cursor-pointer"
             >
-              + Pin to Date
+              + Save Pin
             </button>
           </div>
         </form>
