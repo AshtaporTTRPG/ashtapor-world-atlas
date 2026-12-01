@@ -1,19 +1,25 @@
 /**
  * ASHTAPOR WORLD ATLAS — MASTER GM CONFIGURATION
  * Edit this file on GitHub to:
- * 1. Update the Current Campaign Date banner & calendar highlight
- * 2. Add new maps uploaded to the /maps/ folder
- * 3. Publish official world pins or campaign timeline events visible to all players
+ * 1. Add new maps uploaded to the /maps/ folder
+ * 2. Publish official world pins or campaign milestones visible to all players
  */
 
 window.ASHTAPOR_ATLAS_CONFIG = {
-  // Current In-World Campaign Date (highlighted with a gold border on the calendar)
-  currentDate: {
-    year: 299,
-    monthId: 1, // 1 = Ignis ... 12 = Luna
-    day: 1,     // 1 to 20
-    label: "Campaign Start"
-  },
+  // Default calendar year shown when opening the Calendar tab
+  defaultCalendarYear: 299,
+
+  // Campaign Milestones (highlighted with a gold border & jump button on the calendar)
+  campaignMilestones: [
+    {
+      id: "campaign-3-start",
+      year: 295,
+      monthId: 3, // Terra
+      day: 2,
+      label: "Campaign 3 Start",
+      icon: "🚩"
+    }
+  ],
 
   // Pre-configured Campaign Maps (place .webp files inside the /maps/ folder)
   maps: {
@@ -22,61 +28,54 @@ window.ASHTAPOR_ATLAS_CONFIG = {
       name: "Continent of Durin",
       type: "Continent",
       icon: "🗺️",
-      file: "maps/durin-continent.webp",
-      subtitle: "Continent Map & Regional Directory"
+      file: "maps/durin-continent.webp"
     },
     adrazzar: {
       id: "adrazzar",
       name: "Adrazzar Metropolis",
       type: "City",
       icon: "🏙️",
-      file: "maps/adrazzar-city.webp",
-      subtitle: "Metropolis City Map & District Directory"
+      file: "maps/adrazzar-city.webp"
     },
     bifrostgard: {
       id: "bifrostgard",
       name: "Bifrostgard City",
       type: "City",
       icon: "🏙️",
-      file: "maps/bifrostgard-city.webp",
-      subtitle: "Northern City Map & District Directory"
+      file: "maps/bifrostgard-city.webp"
     },
     cosmos: {
       id: "cosmos",
       name: "The Cosmos",
       type: "Cosmology",
       icon: "🌌",
-      file: "maps/the-cosmos.webp",
-      subtitle: "Celestial Spheres & Planar Navigation"
+      file: "maps/the-cosmos.webp"
     },
     "canyon-post": {
       id: "canyon-post",
       name: "Canyon Post Station",
       type: "Town",
       icon: "🏘️",
-      file: "maps/canyon-post-station-town.webp",
-      subtitle: "Canyon Outpost & Trade Post"
+      file: "maps/canyon-post-station-town.webp"
     },
     draconia: {
       id: "draconia",
       name: "Draconia Plane",
       type: "Plane",
       icon: "🪐",
-      file: "maps/draconia-plane.webp",
-      subtitle: "Planar Realm & Draconic Territories"
+      file: "maps/draconia-plane.webp"
     },
     "fort-ranzha": {
       id: "fort-ranzha",
       name: "Fort Ranzha City",
       type: "City",
       icon: "🏰",
-      file: "maps/fort-ranzha-city.webp",
-      subtitle: "Fortified Stronghold & Garrison Map"
+      file: "maps/fort-ranzha-city.webp"
     }
   },
 
   // Official GM Map Pins (Read-only for players; visible to everyone who opens the link)
-  // Coordinates use [Y, X] pixel space of each map image.
+  // Allowed categories: "Location" | "NPC" | "Quest" | "Encounter" | "Trade" | "Note"
   officialMapPins: [
     // Example:
     // {
@@ -85,13 +84,13 @@ window.ASHTAPOR_ATLAS_CONFIG = {
     //   lat: 850,
     //   lng: 1120,
     //   title: "Adrazzar",
-    //   category: "Town",
+    //   category: "Location",
     //   notes: "Grand Metropolis of Durin."
     // }
   ],
 
-  // Official GM Year-Specific Calendar Events (e.g., party milestones, political events)
-  // Key format: "YEAR-MONTHID-DAY" (e.g., "299-1-15")
+  // Official GM Year-Specific Calendar Events
+  // Key format: "YEAR-MONTHID-DAY" (e.g., "295-3-2")
   officialYearEvents: {
     // "299-1-15": [
     //   { label: "Council of Adrazzar Convenes", type: "holiday", icon: "📜" }
