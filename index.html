@@ -61,8 +61,19 @@
       </nav>
     </div>
 
-    <!-- Right Utilities: Unified JSON Backup / Restore & Journal Toggle -->
+    <!-- Right Utilities: Copy Link, JSON Backup / Restore & Journal Toggle -->
     <div class="flex items-center gap-1.5 text-xs">
+      <button
+        type="button"
+        id="btn-copy-link"
+        onclick="copyShareableLink()"
+        class="px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition flex items-center gap-1 cursor-pointer"
+        title="Copy direct link to current map or calendar view"
+      >
+        <span>🔗</span>
+        <span id="copy-link-label" class="hidden sm:inline">Copy Link</span>
+      </button>
+
       <button
         type="button"
         onclick="exportAtlasBackup()"
@@ -70,7 +81,7 @@
         title="Download personal map pins and calendar pins as a JSON backup"
       >
         <span>⬇️</span>
-        <span class="hidden sm:inline">Export JSON</span>
+        <span class="hidden md:inline">Export JSON</span>
       </button>
 
       <label
@@ -78,7 +89,7 @@
         title="Restore personal map pins and calendar pins from a JSON backup"
       >
         <span>⬆️</span>
-        <span class="hidden sm:inline">Import JSON</span>
+        <span class="hidden md:inline">Import JSON</span>
         <input type="file" id="import-json-input" accept=".json,application/json" onchange="importAtlasBackup(event)" class="hidden" />
       </label>
 
@@ -173,23 +184,45 @@
           </button>
         </div>
 
-        <div class="p-2.5 border-b border-slate-800 bg-[#0e1118] flex items-center gap-2">
-          <input
-            type="text"
-            id="sidebar-search-input"
-            oninput="renderSidebarPins()"
-            placeholder="Search pins, lore, NPCs, dates..."
-            class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
-          />
-          <select
-            id="sidebar-scope-filter"
-            onchange="renderSidebarPins()"
-            class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-amber-500 cursor-pointer"
-          >
-            <option value="all">All</option>
-            <option value="official">World Lore</option>
-            <option value="personal">My Pins</option>
-          </select>
+        <div class="p-2.5 border-b border-slate-800 bg-[#0e1118] flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <input
+              type="text"
+              id="sidebar-search-input"
+              oninput="renderSidebarPins()"
+              placeholder="Search pins, lore, NPCs, dates..."
+              class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
+            />
+            <select
+              id="sidebar-scope-filter"
+              onchange="renderSidebarPins()"
+              class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-amber-500 cursor-pointer"
+            >
+              <option value="all">All</option>
+              <option value="official">World Lore</option>
+              <option value="personal">My Pins</option>
+            </select>
+          </div>
+
+          <!-- Current Map vs All Maps Switch (Visible in Maps view) -->
+          <div id="sidebar-map-scope-row" class="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[11px]">
+            <button
+              type="button"
+              id="sidebar-btn-current-map"
+              onclick="setSidebarMapScope('current')"
+              class="flex-1 py-1 rounded-md font-bold bg-slate-800 text-amber-300 transition cursor-pointer"
+            >
+              Current Map
+            </button>
+            <button
+              type="button"
+              id="sidebar-btn-all-maps"
+              onclick="setSidebarMapScope('all')"
+              class="flex-1 py-1 rounded-md font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer"
+            >
+              All Maps
+            </button>
+          </div>
         </div>
 
         <div id="sidebar-pins-list" class="flex-1 overflow-y-auto custom-scrollbar p-3 flex flex-col gap-2">
@@ -272,7 +305,7 @@
   </section>
 
   <!-- ========================================================= -->
-  <!-- MODAL 1: CREATE / EDIT MAP PIN                            -->
+  <!-- MODAL 1: CREATE / EDIT MAP PIN (WITH OPTIONAL DATE LINK)  -->
   <!-- ========================================================= -->
   <div id="pin-modal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4">
     <div class="bg-[#161a23] border border-slate-700 w-full max-w-md rounded-2xl p-5 shadow-2xl flex flex-col gap-4">
@@ -313,11 +346,57 @@
           </select>
         </div>
 
+        <!-- Optional Linked Calendar Date -->
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="font-semibold text-slate-300 flex items-center gap-1">
+              <span>📅</span>
+              <span>Link Calendar Date (Optional)</span>
+            </label>
+            <label class="flex items-center gap-1.5 text-[11px] text-amber-300 cursor-pointer">
+              <input
+                type="checkbox"
+                id="pin-link-date-toggle"
+                onchange="toggleMapPinDateFields()"
+                class="accent-amber-500 cursor-pointer"
+              />
+              <span>Attach Date</span>
+            </label>
+          </div>
+
+          <div id="pin-link-date-fields" class="hidden grid-cols-3 gap-1.5 pt-1">
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-0.5">Year (PS)</label>
+              <input
+                type="number"
+                id="pin-date-year"
+                min="1"
+                value="299"
+                class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-100 font-mono-math focus:outline-none focus:border-amber-500"
+              />
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-0.5">Month</label>
+              <select
+                id="pin-date-month"
+                class="w-full bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-slate-100 focus:outline-none focus:border-amber-500 cursor-pointer"
+              ></select>
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-0.5">Day (1–20)</label>
+              <select
+                id="pin-date-day"
+                class="w-full bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-slate-100 font-mono-math focus:outline-none focus:border-amber-500 cursor-pointer"
+              ></select>
+            </div>
+          </div>
+        </div>
+
         <div>
           <label class="font-semibold text-slate-400 block mb-1">Notes & Lore</label>
           <textarea
             id="pin-notes-input"
-            rows="4"
+            rows="3"
             placeholder="Write anything you want to remember about this spot..."
             class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 focus:outline-none focus:border-amber-500 custom-scrollbar select-text"
           ></textarea>
@@ -361,19 +440,29 @@
           <div id="cal-modal-official-list" class="space-y-1.5"></div>
         </div>
 
-        <!-- Personal Pins on this day -->
+        <!-- Personal Pins on this day (including map pins linked to this date) -->
         <div class="space-y-2">
           <div class="text-[10px] font-bold uppercase tracking-wider text-amber-400">
-            My Pinned Entries (Saved Locally)
+            Pinned Entries on This Date
           </div>
           <div id="cal-modal-personal-list" class="space-y-2"></div>
         </div>
 
-        <!-- Add New Pin to this Date -->
-        <form onsubmit="event.preventDefault(); addCalendarDayPin();" class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
-          <div class="font-bold text-slate-200 flex items-center gap-1.5">
-            <span>📍</span>
-            <span>Drop Pin on This Date</span>
+        <!-- Add / Edit Pin on this Date -->
+        <form onsubmit="event.preventDefault(); submitCalendarDayPin();" class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div id="cal-form-heading" class="font-bold text-slate-200 flex items-center gap-1.5">
+              <span>📍</span>
+              <span>Drop Pin on This Date</span>
+            </div>
+            <button
+              type="button"
+              id="cal-cancel-edit-btn"
+              onclick="resetCalendarPinForm()"
+              class="hidden text-[11px] text-slate-400 hover:text-amber-300 underline cursor-pointer"
+            >
+              Cancel Edit
+            </button>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -397,14 +486,29 @@
             </select>
           </div>
 
-          <div>
-            <label class="text-[11px] text-slate-400 block mb-1">Linked Map (Optional)</label>
-            <select
-              id="cal-pin-map-link"
-              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-300 focus:outline-none focus:border-amber-500 cursor-pointer"
-            >
-              <option value="">None</option>
-            </select>
+          <!-- Optional Map & Specific Map Pin Link -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Linked Map (Optional)</label>
+              <select
+                id="cal-pin-map-link"
+                onchange="populateCalendarMapPinOptions(this.value)"
+                class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-300 focus:outline-none focus:border-amber-500 cursor-pointer"
+              >
+                <option value="">None</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Linked Map Pin (Optional)</label>
+              <select
+                id="cal-pin-target-pin"
+                disabled
+                class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-300 disabled:opacity-50 focus:outline-none focus:border-amber-500 cursor-pointer"
+              >
+                <option value="">Entire Map</option>
+              </select>
+            </div>
           </div>
 
           <textarea
@@ -417,6 +521,7 @@
           <div class="flex justify-end">
             <button
               type="submit"
+              id="cal-submit-btn"
               class="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg transition cursor-pointer"
             >
               + Save Pin
