@@ -1,10 +1,10 @@
 /**
  * ASHTAPOR WORLD ATLAS — APPLICATION ENGINE
  * Handles:
- * - Two-way linking between Map Pins & Calendar Dates (and specific Map Pins)
+ * - Unified Campaign Journal (works on both Maps & Calendar with All/Maps/Calendar filters & Default/Date/Name/Type sorting)
+ * - True two-way linking between Map Pins & Calendar Dates (linked calendar events render inside Map Pin popups & vice versa)
+ * - "Place Pin on Map" shortcut directly from Calendar Day Modal with pre-filled fields
  * - Draggable personal map pins & unified 6 one-word categories
- * - Dynamic year-stepping Ashtapor Calendar with editable day pins
- * - Current-map vs All-maps Journal search & deep-link sharing
  * - LocalStorage persistence + Unified JSON Export/Import
  */
 
@@ -51,9 +51,17 @@ let pendingCoords = null;
 let editingPinId = null;
 let leafletMarkers = {};
 let pendingFocusPinId = null;
-let sidebarMapScope = "current"; // "current" | "all"
+let pendingEditMapPinId = null;
 
-// Active category filters (all 6 enabled by default)
+// Pre-filled draft when jumping from Calendar -> "Place Pin on Map"
+let pendingMapPinDraft = null;
+
+// Unified Journal State
+let journalSourceFilter = "all"; // "all" | "maps" | "calendar"
+let journalSortMode = "default"; // "default" | "date" | "name" | "type"
+let sidebarMapScope = "all"; // "current" | "all"
+
+// Active category filters on Map Canvas (all 6 enabled by default)
 let visibleCategories = new Set(Object.keys(PIN_CATEGORIES));
 
 // Personal User Data (stored in localStorage)
@@ -152,6 +160,7 @@ function saveCalendarPinsToStorage() {
     console.warn("Failed to save calendar pins:", err);
   }
   updateHeaderJournalCount();
+  renderAllMapPins();
   renderCalendar();
   renderSidebarPins();
 }
@@ -182,7 +191,6 @@ function switchView(viewName) {
   const calEl = document.getElementById("view-calendar");
   const btnMaps = document.getElementById("tab-btn-maps");
   const btnCal = document.getElementById("tab-btn-calendar");
-  const mapScopeRow = document.getElementById("sidebar-map-scope-row");
 
   if (viewName === "maps") {
     mapsEl.classList.remove("hidden");
@@ -192,7 +200,6 @@ function switchView(viewName) {
 
     btnMaps.className = "px-3 py-1 rounded-md font-bold transition flex items-center gap-1.5 bg-amber-500 text-slate-950 shadow-sm cursor-pointer";
     btnCal.className = "px-3 py-1 rounded-md font-semibold transition flex items-center gap-1.5 text-slate-400 hover:text-slate-100 cursor-pointer";
-    if (mapScopeRow) mapScopeRow.classList.remove("hidden");
 
     if (mapInstance) {
       setTimeout(() => mapInstance.invalidateSize(), 50);
@@ -205,7 +212,6 @@ function switchView(viewName) {
 
     btnCal.className = "px-3 py-1 rounded-md font-bold transition flex items-center gap-1.5 bg-amber-500 text-slate-950 shadow-sm cursor-pointer";
     btnMaps.className = "px-3 py-1 rounded-md font-semibold transition flex items-center gap-1.5 text-slate-400 hover:text-slate-100 cursor-pointer";
-    if (mapScopeRow) mapScopeRow.classList.add("hidden");
   }
 
   updateHeaderJournalCount();
@@ -388,6 +394,16 @@ function setupMapViewer() {
       targetMarker.openPopup();
       pendingFocusPinId = null;
     }
+
+    if (pendingEditMapPinId) {
+      const idToEdit = pendingEditMapPinId;
+      pendingEditMapPinId = null;
+      openEditPinModal(idToEdit);
+    }
+
+    if (pendingMapPinDraft && !isDropMode) {
+      togglePinDropMode();
+    }
   };
 
   img.onerror = function () {
@@ -427,7 +443,7 @@ function togglePinDropMode() {
 
   if (isDropMode) {
     btn.className = "px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold transition flex items-center gap-1.5 shadow animate-pulse cursor-pointer";
-    text.innerText = "Click Map to Place Pin";
+    text.innerText = pendingMapPinDraft ? `Click Map for "${pendingMapPinDraft.title}"` : "Click Map to Place Pin";
     icon.innerText = "🎯";
     mapInstance.getContainer().style.cursor = "crosshair";
   } else {
@@ -435,30 +451,40 @@ function togglePinDropMode() {
     text.innerText = "+ Drop Pin";
     icon.innerText = "📍";
     mapInstance.getContainer().style.cursor = "";
+    pendingMapPinDraft = null;
   }
 }
 
 function onMapClick(e) {
   if (!isDropMode) return;
   pendingCoords = [Math.round(e.latlng.lat * 10) / 10, Math.round(e.latlng.lng * 10) / 10];
+  const draftToApply = pendingMapPinDraft;
   togglePinDropMode();
-  openCreatePinModal();
+  openCreatePinModal(draftToApply);
 }
 
-function openCreatePinModal() {
+function openCreatePinModal(prefillDraft = null) {
   editingPinId = null;
   const mapCfg = CONFIG.maps[activeMapId];
   document.getElementById("modal-title").innerHTML = `<span>📍</span> Place Pin on ${mapCfg.name}`;
   document.getElementById("modal-map-indicator").innerText = `Map: ${mapCfg.name} (${mapCfg.type})`;
-  document.getElementById("pin-title-input").value = "";
-  document.getElementById("pin-category-select").value = "Location";
-  document.getElementById("pin-notes-input").value = "";
+
+  document.getElementById("pin-title-input").value = prefillDraft?.title || "";
+  document.getElementById("pin-category-select").value = normalizeCategory(prefillDraft?.category || "Location");
+  document.getElementById("pin-notes-input").value = prefillDraft?.notes || "";
 
   const toggle = document.getElementById("pin-link-date-toggle");
-  toggle.checked = false;
-  document.getElementById("pin-date-year").value = selectedYear;
-  document.getElementById("pin-date-month").value = "1";
-  document.getElementById("pin-date-day").value = "1";
+  if (prefillDraft?.linkedDate) {
+    toggle.checked = true;
+    document.getElementById("pin-date-year").value = prefillDraft.linkedDate.year;
+    document.getElementById("pin-date-month").value = String(prefillDraft.linkedDate.monthId);
+    document.getElementById("pin-date-day").value = String(prefillDraft.linkedDate.day);
+  } else {
+    toggle.checked = false;
+    document.getElementById("pin-date-year").value = selectedYear;
+    document.getElementById("pin-date-month").value = "1";
+    document.getElementById("pin-date-day").value = "1";
+  }
   toggleMapPinDateFields();
 
   const modal = document.getElementById("pin-modal");
@@ -587,6 +613,32 @@ function getAllCombinedMapPins() {
   return [...official, ...personal];
 }
 
+// Find all Calendar Pins that explicitly point to a specific Map Pin ID
+function getCalendarPinsLinkedToMapPin(mapPinId) {
+  const results = [];
+  Object.entries(personalCalendarPins).forEach(([dateKey, list]) => {
+    const [yStr, mStr, dStr] = dateKey.split("-");
+    const year = parseInt(yStr, 10);
+    const monthId = parseInt(mStr, 10);
+    const day = parseInt(dStr, 10);
+
+    list.forEach((cp) => {
+      if (cp.targetPinId === mapPinId) {
+        results.push({
+          year,
+          monthId,
+          day,
+          dateKey,
+          label: formatLinkedDateLabel({ year, monthId, day }),
+          pin: cp
+        });
+      }
+    });
+  });
+  results.sort((a, b) => a.year - b.year || a.monthId - b.monthId || a.day - b.day);
+  return results;
+}
+
 function jumpFromMapToDate(year, monthId, day) {
   selectedYear = Number(year);
   focusedDateKey = makeDateKey(selectedYear, Number(monthId), Number(day));
@@ -670,10 +722,34 @@ function renderAllMapPins() {
       });
     }
 
+    // 1. Direct Date Attached to Map Pin
     const linkedDateLabel = formatLinkedDateLabel(pin.linkedDate);
-    const dateLinkHtml = linkedDateLabel
+    const directDateHtml = linkedDateLabel
       ? `<button type="button" onclick="jumpFromMapToDate(${pin.linkedDate.year}, ${pin.linkedDate.monthId}, ${pin.linkedDate.day})" class="text-left text-[10px] px-2 py-1 rounded bg-sky-950/70 hover:bg-sky-900/80 text-sky-300 border border-sky-700/60 font-semibold transition cursor-pointer">📅 ${escapeHtml(linkedDateLabel)} →</button>`
       : "";
+
+    // 2. Calendar Events Linked to this Map Pin from the Calendar Tab (Bidirectional)
+    const reverseLinkedEvents = getCalendarPinsLinkedToMapPin(pin.id);
+    const reverseEventsHtml =
+      reverseLinkedEvents.length > 0
+        ? `<div class="space-y-1 pt-0.5">
+            <div class="text-[9px] font-bold uppercase tracking-wider text-emerald-400">Linked Calendar Events</div>
+            ${reverseLinkedEvents
+              .map(
+                (ev) => `
+                <button
+                  type="button"
+                  onclick="jumpFromMapToDate(${ev.year}, ${ev.monthId}, ${ev.day})"
+                  class="w-full text-left text-[10px] px-2 py-1 rounded bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-200 border border-emerald-700/50 transition cursor-pointer flex items-center justify-between gap-1"
+                >
+                  <span class="truncate">📅 ${escapeHtml(ev.pin.title)}</span>
+                  <span class="font-mono-math text-[9px] text-emerald-400 shrink-0">${escapeHtml(ev.label)} →</span>
+                </button>
+              `
+              )
+              .join("")}
+          </div>`
+        : "";
 
     const actionsHtml = pin.isOfficial
       ? `<span class="text-[10px] text-amber-400/90 font-semibold">World Lore</span>`
@@ -685,7 +761,7 @@ function renderAllMapPins() {
       `;
 
     const popupHtml = `
-      <div class="p-2 flex flex-col gap-2 min-w-[215px] max-w-[270px] text-xs select-text">
+      <div class="p-2 flex flex-col gap-2 min-w-[220px] max-w-[280px] text-xs select-text">
         <div class="border-b border-slate-800 pb-1.5">
           <span class="text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${
             pin.isOfficial
@@ -702,7 +778,8 @@ function renderAllMapPins() {
           pin.notes ? escapeHtml(pin.notes) : '<span class="italic text-slate-500">No notes added.</span>'
         }</p>
 
-        ${dateLinkHtml}
+        ${directDateHtml}
+        ${reverseEventsHtml}
 
         <div class="flex items-center justify-between pt-1 border-t border-slate-800 text-[10px] text-slate-500">
           <span>${pin.isOfficial ? "Locked" : "Drag pin to move"}</span>
@@ -961,6 +1038,37 @@ function startEditCalendarPin(dateKey, pinId) {
   document.getElementById("cal-pin-title").focus();
 }
 
+function startPlaceMapPinFromCalendar() {
+  if (!activeModalDate) return;
+  const title = document.getElementById("cal-pin-title").value.trim() || "New Landmark";
+  const category = normalizeCategory(document.getElementById("cal-pin-category").value);
+  const chosenMapId = document.getElementById("cal-pin-map-link").value || activeMapId || "durin";
+  const notes = document.getElementById("cal-pin-body").value.trim();
+
+  pendingMapPinDraft = {
+    title,
+    category,
+    notes,
+    linkedDate: {
+      year: activeModalDate.year,
+      monthId: activeModalDate.monthId,
+      day: activeModalDate.day
+    }
+  };
+
+  closeCalendarDayModal();
+
+  if (chosenMapId !== activeMapId) {
+    switchMap(chosenMapId);
+    switchView("maps");
+  } else {
+    switchView("maps");
+    if (!isDropMode) {
+      togglePinDropMode();
+    }
+  }
+}
+
 function openCalendarDayModal(year, monthId, monthName, weekdayName, seasonName, day) {
   activeModalDate = { year, monthId, monthName, weekdayName, seasonName, day };
 
@@ -983,12 +1091,29 @@ function closeCalendarDayModal() {
   editingCalendarPinId = null;
 }
 
-function jumpFromCalendarToMap(mapId, targetPinId = "") {
+function jumpFromCalendarToMap(mapId, targetPinId = "", openEditAfter = false) {
   if (!mapId || !CONFIG.maps[mapId]) return;
   closeCalendarDayModal();
   pendingFocusPinId = targetPinId || null;
-  switchMap(mapId);
-  switchView("maps");
+  pendingEditMapPinId = openEditAfter && targetPinId ? targetPinId : null;
+
+  if (mapId === activeMapId && mapInstance) {
+    switchView("maps");
+    if (pendingFocusPinId && leafletMarkers[pendingFocusPinId]) {
+      const m = leafletMarkers[pendingFocusPinId];
+      mapInstance.setView(m.getLatLng(), 0.5, { animate: true });
+      m.openPopup();
+      pendingFocusPinId = null;
+    }
+    if (pendingEditMapPinId) {
+      const id = pendingEditMapPinId;
+      pendingEditMapPinId = null;
+      openEditPinModal(id);
+    }
+  } else {
+    switchMap(mapId);
+    switchView("maps");
+  }
 }
 
 function renderCalendarDayModalBody() {
@@ -1111,6 +1236,10 @@ function renderCalendarDayModalBody() {
     const cat = PIN_CATEGORIES[normalizeCategory(mp.category)] || PIN_CATEGORIES.Note;
     const mapCfg = CONFIG.maps[mp.mapId];
     const mapName = mapCfg ? mapCfg.name : mp.mapId;
+    const editMapPinBtn = !mp.isOfficial
+      ? `<button type="button" onclick="jumpFromCalendarToMap('${mp.mapId}', '${mp.id}', true)" class="text-[10px] text-amber-400 hover:underline cursor-pointer">Edit Map Pin</button>`
+      : "";
+
     htmlBlocks.push(`
       <div class="p-2.5 rounded-lg bg-amber-950/25 border border-amber-700/40 space-y-1.5">
         <div class="flex items-center justify-between gap-2">
@@ -1120,7 +1249,10 @@ function renderCalendarDayModalBody() {
             </span>
             <span class="font-bold text-slate-100">${escapeHtml(mp.title)}</span>
           </div>
-          <span class="text-[10px] text-amber-400/80 font-mono-math">Map Pin</span>
+          <div class="flex items-center gap-2 shrink-0">
+            ${editMapPinBtn}
+            <span class="text-[10px] text-amber-400/80 font-mono-math">Map Pin</span>
+          </div>
         </div>
         ${mp.notes ? `<p class="text-slate-300 whitespace-pre-wrap leading-relaxed select-text">${escapeHtml(mp.notes)}</p>` : ""}
         <div>
@@ -1198,11 +1330,40 @@ function deleteCalendarDayPin(dateKey, pinId) {
 }
 
 // =========================================================
-// JOURNAL SIDEBAR (CONTEXT-AWARE + ALL MAPS SEARCH)
+// UNIFIED CAMPAIGN JOURNAL (MAPS + CALENDAR + MULTI-SORT)
 // =========================================================
 function toggleSidebar() {
   const sb = document.getElementById("pin-sidebar");
   sb.classList.toggle("translate-x-full");
+  renderSidebarPins();
+}
+
+function setJournalSourceFilter(source) {
+  journalSourceFilter = source;
+  ["all", "maps", "calendar"].forEach((key) => {
+    const btn = document.getElementById(`journal-source-${key}`);
+    if (!btn) return;
+    if (key === source) {
+      btn.className = "flex-1 py-1 rounded-md font-bold bg-amber-500 text-slate-950 transition cursor-pointer";
+    } else {
+      btn.className = "flex-1 py-1 rounded-md font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer";
+    }
+  });
+
+  const mapScopeRow = document.getElementById("sidebar-map-scope-row");
+  if (mapScopeRow) {
+    if (source === "calendar") {
+      mapScopeRow.classList.add("hidden");
+    } else {
+      mapScopeRow.classList.remove("hidden");
+    }
+  }
+
+  renderSidebarPins();
+}
+
+function setJournalSortMode(mode) {
+  journalSortMode = mode;
   renderSidebarPins();
 }
 
@@ -1222,166 +1383,227 @@ function setSidebarMapScope(scope) {
   renderSidebarPins();
 }
 
-function updateHeaderJournalCount() {
-  const el = document.getElementById("header-pin-count");
-  if (!el) return;
+function getAllCalendarJournalItems() {
+  const items = [];
+  Object.entries(personalCalendarPins).forEach(([dateKey, pinList]) => {
+    const [yStr, mStr, dStr] = dateKey.split("-");
+    const year = parseInt(yStr, 10);
+    const monthId = parseInt(mStr, 10);
+    const day = parseInt(dStr, 10);
+    const monthObj = findMonthById(monthId);
+    const monthName = monthObj ? monthObj.name : `Month ${monthId}`;
 
-  if (activeView === "maps") {
-    el.innerText = sidebarMapScope === "all" ? getAllCombinedMapPins().length : getPinsForMap(activeMapId).length;
-  } else {
-    const totalCalPins = Object.values(personalCalendarPins).reduce((sum, arr) => sum + arr.length, 0);
-    el.innerText = totalCalPins;
-  }
+    pinList.forEach((p) => {
+      items.push({
+        source: "calendar",
+        id: p.id,
+        title: p.title,
+        category: normalizeCategory(p.category),
+        notes: p.body || "",
+        isOfficial: false,
+        year,
+        monthId,
+        monthName,
+        day,
+        dateKey,
+        dateLabel: `${monthName} ${day}, Year ${year} PS`,
+        sortDateValue: year * 10000 + monthId * 100 + day,
+        mapId: p.mapId || "",
+        targetPinId: p.targetPinId || ""
+      });
+    });
+  });
+  return items;
+}
+
+function updateHeaderJournalCount() {
+  const totalMapCount = getAllCombinedMapPins().length;
+  const totalCalCount = getAllCalendarJournalItems().length;
+  const combinedTotal = totalMapCount + totalCalCount;
+
+  const headerBadge = document.getElementById("header-pin-count");
+  if (headerBadge) headerBadge.innerText = combinedTotal;
+
+  const allTabCount = document.getElementById("journal-count-all");
+  const mapsTabCount = document.getElementById("journal-count-maps");
+  const calTabCount = document.getElementById("journal-count-calendar");
+  if (allTabCount) allTabCount.innerText = combinedTotal;
+  if (mapsTabCount) mapsTabCount.innerText = totalMapCount;
+  if (calTabCount) calTabCount.innerText = totalCalCount;
 }
 
 function renderSidebarPins() {
   const container = document.getElementById("sidebar-pins-list");
-  const heading = document.getElementById("sidebar-map-heading");
-  const subheading = document.getElementById("sidebar-map-subheading");
   if (!container) return;
+
+  updateHeaderJournalCount();
 
   const query = (document.getElementById("sidebar-search-input")?.value || "").toLowerCase();
   const scopeFilter = document.getElementById("sidebar-scope-filter")?.value || "all";
 
-  if (activeView === "maps") {
-    const mapCfg = CONFIG.maps[activeMapId];
-    heading.innerHTML =
-      sidebarMapScope === "all"
-        ? `<span>📜</span> All Atlas Map Pins`
-        : `<span>📜</span> ${mapCfg ? mapCfg.name : "Map"} Pins`;
-    subheading.innerText =
-      sidebarMapScope === "all"
-        ? "Search across every map in Ashtapor"
-        : "Click any pin to focus on the map";
+  // 1. Gather Map Items
+  const rawMapPins =
+    journalSourceFilter === "calendar"
+      ? []
+      : sidebarMapScope === "all"
+      ? getAllCombinedMapPins()
+      : getPinsForMap(activeMapId);
 
-    const sourcePins = sidebarMapScope === "all" ? getAllCombinedMapPins() : getPinsForMap(activeMapId);
+  const mapItems = rawMapPins.map((p) => {
+    const mapCfg = CONFIG.maps[p.mapId];
+    const hasDate = p.linkedDate && p.linkedDate.year && p.linkedDate.monthId && p.linkedDate.day;
+    const sortDateValue = hasDate
+      ? Number(p.linkedDate.year) * 10000 + Number(p.linkedDate.monthId) * 100 + Number(p.linkedDate.day)
+      : Number.MAX_SAFE_INTEGER;
 
-    const pins = sourcePins.filter((p) => {
-      if (scopeFilter === "official" && !p.isOfficial) return false;
-      if (scopeFilter === "personal" && p.isOfficial) return false;
-      const dateStr = formatLinkedDateLabel(p.linkedDate).toLowerCase();
-      return (
-        p.title.toLowerCase().includes(query) ||
-        (p.notes && p.notes.toLowerCase().includes(query)) ||
-        dateStr.includes(query)
-      );
+    return {
+      source: "map",
+      id: p.id,
+      title: p.title,
+      category: normalizeCategory(p.category),
+      notes: p.notes || "",
+      isOfficial: Boolean(p.isOfficial),
+      mapId: p.mapId,
+      mapName: mapCfg ? mapCfg.name : p.mapId,
+      lat: p.lat,
+      lng: p.lng,
+      linkedDate: p.linkedDate || null,
+      dateLabel: hasDate ? formatLinkedDateLabel(p.linkedDate) : "",
+      sortDateValue
+    };
+  });
+
+  // 2. Gather Calendar Items
+  const calItems = journalSourceFilter === "maps" ? [] : getAllCalendarJournalItems();
+
+  // 3. Combine & Filter
+  let combined = [...mapItems, ...calItems].filter((item) => {
+    if (scopeFilter === "official" && !item.isOfficial) return false;
+    if (scopeFilter === "personal" && item.isOfficial) return false;
+
+    if (!query) return true;
+    const haystack = [
+      item.title,
+      item.notes,
+      item.category,
+      item.mapName || "",
+      item.dateLabel || ""
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(query);
+  });
+
+  // 4. Apply Multi-Mode Sort (Default | Date | Name | Type)
+  if (journalSortMode === "name") {
+    combined.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
+  } else if (journalSortMode === "type") {
+    combined.sort(
+      (a, b) =>
+        a.category.localeCompare(b.category, undefined, { sensitivity: "base" }) ||
+        a.title.localeCompare(b.title, undefined, { sensitivity: "base" })
+    );
+  } else if (journalSortMode === "date") {
+    combined.sort(
+      (a, b) =>
+        a.sortDateValue - b.sortDateValue ||
+        a.title.localeCompare(b.title, undefined, { sensitivity: "base" })
+    );
+  } else {
+    // Default: Maps first, then Calendar chronologically
+    combined.sort((a, b) => {
+      if (a.source !== b.source) return a.source === "map" ? -1 : 1;
+      if (a.source === "calendar" && b.source === "calendar") {
+        return a.sortDateValue - b.sortDateValue;
+      }
+      return 0;
     });
+  }
 
-    updateHeaderJournalCount();
+  if (combined.length === 0) {
+    container.innerHTML = `<div class="text-slate-500 italic text-center py-10 text-xs">No matching entries in your Campaign Journal.</div>`;
+    return;
+  }
 
-    if (pins.length === 0) {
-      container.innerHTML = `<div class="text-slate-500 italic text-center py-10 text-xs">No matching pins found. Click "+ Drop Pin" to add one.</div>`;
-      return;
-    }
+  container.innerHTML = "";
+  combined.forEach((item) => {
+    const cat = PIN_CATEGORIES[item.category] || PIN_CATEGORIES.Note;
+    const card = document.createElement("div");
+    card.className = "bg-slate-900/80 p-3 rounded-xl border border-slate-800 hover:border-slate-700 flex flex-col gap-1.5 transition cursor-pointer";
 
-    container.innerHTML = "";
-    pins.forEach((p) => {
-      const cat = PIN_CATEGORIES[normalizeCategory(p.category)] || PIN_CATEGORIES.Note;
-      const pinMapCfg = CONFIG.maps[p.mapId];
-      const dateLabel = formatLinkedDateLabel(p.linkedDate);
-      const card = document.createElement("div");
-      card.className = "bg-slate-900/80 p-3 rounded-xl border border-slate-800 hover:border-slate-700 flex flex-col gap-1.5 transition cursor-pointer";
-
+    if (item.source === "map") {
       card.innerHTML = `
         <div class="flex items-start justify-between gap-1">
-          <div class="flex items-center gap-1.5">
-            <span class="text-base">${cat.icon}</span>
-            <div>
-              <h4 class="font-bold text-xs text-slate-100 font-serif-title">${escapeHtml(p.title)}</h4>
-              <span class="text-[10px] text-slate-400">
-                ${cat.label}${sidebarMapScope === "all" && pinMapCfg ? ` · ${escapeHtml(pinMapCfg.name)}` : ""} · ${p.isOfficial ? "👑 World Lore" : "📌 My Pin"}
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="text-base shrink-0">${cat.icon}</span>
+            <div class="min-w-0">
+              <h4 class="font-bold text-xs text-slate-100 font-serif-title truncate">${escapeHtml(item.title)}</h4>
+              <span class="text-[10px] text-slate-400 block truncate">
+                ${cat.label} · 🗺️ ${escapeHtml(item.mapName)} · ${item.isOfficial ? "👑 World Lore" : "📌 My Pin"}
               </span>
             </div>
           </div>
           ${
-            p.isOfficial
+            item.isOfficial
               ? ""
-              : `<button type="button" onclick="event.stopPropagation(); deletePersonalMapPin('${p.id}')" class="text-slate-500 hover:text-rose-400 text-xs px-1 cursor-pointer">✕</button>`
+              : `<button type="button" onclick="event.stopPropagation(); deletePersonalMapPin('${item.id}')" class="text-slate-500 hover:text-rose-400 text-xs px-1 shrink-0 cursor-pointer">✕</button>`
           }
         </div>
-        ${p.notes ? `<p class="text-[11px] text-slate-300 line-clamp-2">${escapeHtml(p.notes)}</p>` : ""}
-        ${dateLabel ? `<div class="text-[10px] text-sky-300 font-mono-math">📅 ${escapeHtml(dateLabel)}</div>` : ""}
+        ${item.notes ? `<p class="text-[11px] text-slate-300 line-clamp-2">${escapeHtml(item.notes)}</p>` : ""}
+        ${item.dateLabel ? `<div class="text-[10px] text-sky-300 font-mono-math">📅 ${escapeHtml(item.dateLabel)}</div>` : ""}
         <div class="flex items-center justify-end text-[10px] text-amber-400 font-semibold pt-1 border-t border-slate-800/60">
-          <span>Pan on Map →</span>
+          <span>Open on Map →</span>
         </div>
       `;
 
       card.onclick = () => {
-        if (p.mapId !== activeMapId) {
-          pendingFocusPinId = p.id;
-          switchMap(p.mapId);
-        } else if (mapInstance) {
-          mapInstance.setView([p.lat, p.lng], 0.5, { animate: true });
-          if (leafletMarkers[p.id]) leafletMarkers[p.id].openPopup();
+        if (item.mapId !== activeMapId) {
+          pendingFocusPinId = item.id;
+          switchMap(item.mapId);
+          switchView("maps");
+        } else {
+          switchView("maps");
+          if (mapInstance) {
+            mapInstance.setView([item.lat, item.lng], 0.5, { animate: true });
+            if (leafletMarkers[item.id]) leafletMarkers[item.id].openPopup();
+          }
         }
         if (window.innerWidth < 640) toggleSidebar();
       };
-
-      container.appendChild(card);
-    });
-  } else {
-    heading.innerHTML = `<span>📅</span> Calendar Pins`;
-    subheading.innerText = "All personal pins across every year";
-
-    const entries = [];
-    Object.entries(personalCalendarPins).forEach(([dateKey, pinList]) => {
-      const [yStr, mStr, dStr] = dateKey.split("-");
-      const year = parseInt(yStr, 10);
-      const monthId = parseInt(mStr, 10);
-      const day = parseInt(dStr, 10);
-      const monthObj = findMonthById(monthId);
-      const monthName = monthObj ? monthObj.name : `Month ${monthId}`;
-
-      pinList.forEach((p) => {
-        if (
-          p.title.toLowerCase().includes(query) ||
-          (p.body && p.body.toLowerCase().includes(query)) ||
-          monthName.toLowerCase().includes(query)
-        ) {
-          entries.push({ year, monthId, monthName, day, dateKey, pin: p });
-        }
-      });
-    });
-
-    entries.sort((a, b) => a.year - b.year || a.monthId - b.monthId || a.day - b.day);
-
-    if (entries.length === 0) {
-      container.innerHTML = `<div class="text-slate-500 italic text-center py-10 text-xs">No personal calendar pins yet. Click any day on the calendar to drop a pin.</div>`;
-      return;
-    }
-
-    container.innerHTML = "";
-    entries.forEach((entry) => {
-      const cat = PIN_CATEGORIES[normalizeCategory(entry.pin.category)] || PIN_CATEGORIES.Note;
-      const card = document.createElement("div");
-      card.className = "bg-slate-900/80 p-3 rounded-xl border border-slate-800 hover:border-slate-700 flex flex-col gap-1.5 transition cursor-pointer";
+    } else {
+      const linkedMapCfg = item.mapId && CONFIG.maps[item.mapId] ? CONFIG.maps[item.mapId] : null;
       card.innerHTML = `
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-1">
           <span class="text-[10px] font-mono-math text-amber-400 font-bold">
-            ${entry.monthName} ${entry.day}, Year ${entry.year} PS
+            📅 ${escapeHtml(item.dateLabel)}
           </span>
           <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-bold">
             ${cat.icon} ${cat.label}
           </span>
         </div>
-        <h4 class="font-bold text-xs text-slate-100">${escapeHtml(entry.pin.title)}</h4>
-        ${entry.pin.body ? `<p class="text-[11px] text-slate-300 line-clamp-2">${escapeHtml(entry.pin.body)}</p>` : ""}
+        <h4 class="font-bold text-xs text-slate-100">${escapeHtml(item.title)}</h4>
+        ${item.notes ? `<p class="text-[11px] text-slate-300 line-clamp-2">${escapeHtml(item.notes)}</p>` : ""}
+        ${linkedMapCfg ? `<div class="text-[10px] text-amber-300/90">🗺️ Linked: ${escapeHtml(linkedMapCfg.name)}</div>` : ""}
+        <div class="flex items-center justify-end text-[10px] text-emerald-300 font-semibold pt-1 border-t border-slate-800/60">
+          <span>Jump to Date →</span>
+        </div>
       `;
 
       card.onclick = () => {
-        selectedYear = entry.year;
-        focusedDateKey = entry.dateKey;
+        selectedYear = item.year;
+        focusedDateKey = item.dateKey;
+        switchView("calendar");
         renderCalendar();
         setTimeout(() => {
-          const targetCell = document.querySelector(`[data-date-key="${entry.dateKey}"]`);
+          const targetCell = document.querySelector(`[data-date-key="${item.dateKey}"]`);
           if (targetCell) targetCell.scrollIntoView({ behavior: "smooth", block: "center" });
         }, 50);
         if (window.innerWidth < 640) toggleSidebar();
       };
+    }
 
-      container.appendChild(card);
-    });
-  }
+    container.appendChild(card);
+  });
 }
 
 // =========================================================
