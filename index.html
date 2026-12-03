@@ -61,7 +61,7 @@
       </nav>
     </div>
 
-    <!-- Right Utilities: Copy Link, JSON Backup / Restore & Journal Toggle -->
+    <!-- Right Utilities: Copy Link, JSON Backup / Restore & Unified Journal Toggle -->
     <div class="flex items-center gap-1.5 text-xs">
       <button
         type="button"
@@ -98,7 +98,7 @@
         id="btn-toggle-journal"
         onclick="toggleSidebar()"
         class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-semibold transition flex items-center gap-1 cursor-pointer"
-        title="Open Pin Journal"
+        title="Open Unified Campaign Journal"
       >
         <span>📜</span>
         <span>Journal (<span id="header-pin-count">0</span>)</span>
@@ -106,203 +106,253 @@
     </div>
   </header>
 
-  <!-- ========================================================= -->
-  <!-- VIEW 1: INTERACTIVE ATLAS MAPS                            -->
-  <!-- ========================================================= -->
-  <main id="view-maps" class="flex-1 flex flex-col overflow-hidden relative">
-    <!-- Map Toolbar -->
-    <div class="border-b border-slate-800 bg-[#0e1117] px-3 sm:px-4 py-2 z-20 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-      <!-- Left: Map Selector + Drop Pin + 100% Sharp -->
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="flex items-center gap-1.5">
-          <select
-            id="map-select-dropdown"
-            onchange="switchMap(this.value)"
-            aria-label="Select World or Region Map"
-            class="bg-slate-900 border border-slate-700 hover:border-amber-500/60 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-bold font-serif-title text-amber-300 focus:outline-none focus:border-amber-500 transition cursor-pointer"
-          ></select>
-          <span
-            id="header-map-badge"
-            class="text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700 hidden md:inline-block"
-          >
-            Continent
-          </span>
-        </div>
+  <!-- SHARED WORKSPACE CONTAINER (Hosts Maps, Calendar & Unified Journal Drawer) -->
+  <div class="relative flex-1 flex overflow-hidden">
 
-        <button
-          type="button"
-          onclick="togglePinDropMode()"
-          id="btn-drop-mode"
-          class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition flex items-center gap-1.5 shadow cursor-pointer"
-        >
-          <span id="drop-mode-icon">📍</span>
-          <span id="drop-mode-text">+ Drop Pin</span>
-        </button>
-
-        <button
-          type="button"
-          onclick="zoomToNative()"
-          class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 font-semibold transition flex items-center gap-1 cursor-pointer"
-          title="Reset zoom to 100% native 1:1 pixel sharpness"
-        >
-          <span>🔍</span>
-          <span class="hidden sm:inline">100% Sharp</span>
-        </button>
-      </div>
-
-      <!-- Right: Category Toggle Chips -->
-      <div id="map-category-pills" class="flex items-center gap-1 overflow-x-auto max-w-full pb-0.5 sm:pb-0">
-        <!-- Rendered dynamically by app.js -->
-      </div>
-    </div>
-
-    <!-- Map Canvas + Slide-Over Journal Sidebar -->
-    <div class="relative flex-1 w-full overflow-hidden flex">
-      <div id="map-container" class="flex-1 h-full z-10"></div>
-
-      <!-- Slide-Over Pin Journal Sidebar -->
-      <aside
-        id="pin-sidebar"
-        class="absolute top-0 right-0 h-full w-full sm:w-96 bg-[#121620] border-l border-slate-800 z-30 shadow-2xl transition-transform duration-300 translate-x-full flex flex-col"
-      >
-        <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
-          <div>
-            <h2 id="sidebar-map-heading" class="text-sm font-bold font-serif-title text-slate-100 flex items-center gap-1.5">
-              <span>📜</span> Pin Directory
-            </h2>
-            <p id="sidebar-map-subheading" class="text-[11px] text-slate-400">
-              Click any pin to focus & inspect notes
-            </p>
+    <!-- ========================================================= -->
+    <!-- VIEW 1: INTERACTIVE ATLAS MAPS                            -->
+    <!-- ========================================================= -->
+    <main id="view-maps" class="flex-1 flex flex-col overflow-hidden relative">
+      <!-- Map Toolbar -->
+      <div class="border-b border-slate-800 bg-[#0e1117] px-3 sm:px-4 py-2 z-20 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+        <!-- Left: Map Selector + Drop Pin + 100% Sharp -->
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1.5">
+            <select
+              id="map-select-dropdown"
+              onchange="switchMap(this.value)"
+              aria-label="Select World or Region Map"
+              class="bg-slate-900 border border-slate-700 hover:border-amber-500/60 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-bold font-serif-title text-amber-300 focus:outline-none focus:border-amber-500 transition cursor-pointer"
+            ></select>
+            <span
+              id="header-map-badge"
+              class="text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700 hidden md:inline-block"
+            >
+              Continent
+            </span>
           </div>
+
           <button
             type="button"
-            onclick="toggleSidebar()"
-            class="text-slate-400 hover:text-slate-200 text-lg leading-none p-1 cursor-pointer"
-            title="Close Journal"
+            onclick="togglePinDropMode()"
+            id="btn-drop-mode"
+            class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition flex items-center gap-1.5 shadow cursor-pointer"
           >
-            ✕
+            <span id="drop-mode-icon">📍</span>
+            <span id="drop-mode-text">+ Drop Pin</span>
+          </button>
+
+          <button
+            type="button"
+            onclick="zoomToNative()"
+            class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 font-semibold transition flex items-center gap-1 cursor-pointer"
+            title="Reset zoom to 100% native 1:1 pixel sharpness"
+          >
+            <span>🔍</span>
+            <span class="hidden sm:inline">100% Sharp</span>
           </button>
         </div>
 
-        <div class="p-2.5 border-b border-slate-800 bg-[#0e1118] flex flex-col gap-2">
-          <div class="flex items-center gap-2">
-            <input
-              type="text"
-              id="sidebar-search-input"
-              oninput="renderSidebarPins()"
-              placeholder="Search pins, lore, NPCs, dates..."
-              class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
-            />
-            <select
-              id="sidebar-scope-filter"
-              onchange="renderSidebarPins()"
-              class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-amber-500 cursor-pointer"
-            >
-              <option value="all">All</option>
-              <option value="official">World Lore</option>
-              <option value="personal">My Pins</option>
-            </select>
-          </div>
-
-          <!-- Current Map vs All Maps Switch (Visible in Maps view) -->
-          <div id="sidebar-map-scope-row" class="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[11px]">
-            <button
-              type="button"
-              id="sidebar-btn-current-map"
-              onclick="setSidebarMapScope('current')"
-              class="flex-1 py-1 rounded-md font-bold bg-slate-800 text-amber-300 transition cursor-pointer"
-            >
-              Current Map
-            </button>
-            <button
-              type="button"
-              id="sidebar-btn-all-maps"
-              onclick="setSidebarMapScope('all')"
-              class="flex-1 py-1 rounded-md font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer"
-            >
-              All Maps
-            </button>
-          </div>
+        <!-- Right: Category Toggle Chips -->
+        <div id="map-category-pills" class="flex items-center gap-1 overflow-x-auto max-w-full pb-0.5 sm:pb-0">
+          <!-- Rendered dynamically by app.js -->
         </div>
-
-        <div id="sidebar-pins-list" class="flex-1 overflow-y-auto custom-scrollbar p-3 flex flex-col gap-2">
-          <!-- Rendered via JS -->
-        </div>
-      </aside>
-    </div>
-  </main>
-
-  <!-- ========================================================= -->
-  <!-- VIEW 2: DYNAMIC ASHTAPOR CALENDAR                         -->
-  <!-- ========================================================= -->
-  <section id="view-calendar" class="hidden flex-1 flex-col overflow-hidden bg-[#121315]">
-    <!-- Calendar Control Sub-Bar -->
-    <div class="border-b border-slate-800 bg-[#17191e] px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
-      <!-- Year Navigation -->
-      <div class="flex items-center gap-2 flex-wrap">
-        <button
-          type="button"
-          onclick="changeCalendarYear(-1)"
-          class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition cursor-pointer"
-          title="Previous Year"
-        >
-          ◀ Prev Year
-        </button>
-
-        <div class="px-3 py-1 rounded-lg bg-slate-950 border border-amber-500/40 text-amber-300 font-serif-title font-bold text-sm sm:text-base tracking-wide">
-          Year <span id="calendar-year-display">299</span> PS
-        </div>
-
-        <button
-          type="button"
-          onclick="changeCalendarYear(1)"
-          class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition cursor-pointer"
-          title="Next Year"
-        >
-          Next Year ▶
-        </button>
-
-        <button
-          type="button"
-          onclick="jumpToCampaignStart()"
-          class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-semibold transition cursor-pointer flex items-center gap-1"
-          title="Jump to Campaign 3 Start (Terra 2, Year 295 PS)"
-        >
-          <span>🚩</span>
-          <span>Campaign 3 Start</span>
-        </button>
       </div>
 
-      <!-- Season Quick-Jump & Hint -->
-      <div class="flex flex-wrap items-center gap-2 text-[11px]">
-        <div class="flex items-center gap-1">
-          <button type="button" onclick="scrollToSeason('season-0')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">Spring</button>
-          <button type="button" onclick="scrollToSeason('season-1')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">Summer</button>
-          <button type="button" onclick="scrollToSeason('season-2')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">Rainy</button>
-          <button type="button" onclick="scrollToSeason('season-3')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">Winter</button>
+      <!-- Map Canvas -->
+      <div id="map-container" class="flex-1 h-full z-10"></div>
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 2: DYNAMIC ASHTAPOR CALENDAR                         -->
+    <!-- ========================================================= -->
+    <section id="view-calendar" class="hidden flex-1 flex-col overflow-hidden bg-[#121315]">
+      <!-- Calendar Control Sub-Bar -->
+      <div class="border-b border-slate-800 bg-[#17191e] px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <!-- Year Navigation -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onclick="changeCalendarYear(-1)"
+            class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition cursor-pointer"
+            title="Previous Year"
+          >
+            ◀ Prev Year
+          </button>
+
+          <div class="px-3 py-1 rounded-lg bg-slate-950 border border-amber-500/40 text-amber-300 font-serif-title font-bold text-sm sm:text-base tracking-wide">
+            Year <span id="calendar-year-display">299</span> PS
+          </div>
+
+          <button
+            type="button"
+            onclick="changeCalendarYear(1)"
+            class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition cursor-pointer"
+            title="Next Year"
+          >
+            Next Year ▶
+          </button>
+
+          <button
+            type="button"
+            onclick="jumpToCampaignStart()"
+            class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-semibold transition cursor-pointer flex items-center gap-1"
+            title="Jump to Campaign 3 Start (Terra 2, Year 295 PS)"
+          >
+            <span>🚩</span>
+            <span>Campaign 3 Start</span>
+          </button>
         </div>
 
-        <span class="text-slate-500 hidden lg:inline">|</span>
-        <span class="text-slate-400 hidden md:inline">Click any day to drop a pin</span>
-      </div>
-    </div>
+        <!-- Season Quick-Jump & Hint -->
+        <div class="flex flex-wrap items-center gap-2 text-[11px]">
+          <div class="flex items-center gap-1">
+            <button type="button" onclick="scrollToSeason('season-0')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">Spring</button>
+            <button type="button" onclick="scrollToSeason('season-1')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">Summer</button>
+            <button type="button" onclick="scrollToSeason('season-2')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">Rainy</button>
+            <button type="button" onclick="scrollToSeason('season-3')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">Winter</button>
+          </div>
 
-    <!-- Scrollable Calendar Mount -->
-    <div id="calendar-scroll-container" class="flex-1 overflow-y-auto custom-scrollbar px-3 sm:px-6 py-6">
-      <div class="max-w-6xl mx-auto">
-        <div class="text-center mb-6">
-          <h2 id="calendar-hero-title" class="text-2xl sm:text-3xl font-extrabold font-serif-title text-slate-100 tracking-wide">
-            Ashtapor — Year 299 PS
+          <span class="text-slate-500 hidden lg:inline">|</span>
+          <span class="text-slate-400 hidden md:inline">Click any day to drop a pin</span>
+        </div>
+      </div>
+
+      <!-- Scrollable Calendar Mount -->
+      <div id="calendar-scroll-container" class="flex-1 overflow-y-auto custom-scrollbar px-3 sm:px-6 py-6">
+        <div class="max-w-6xl mx-auto">
+          <div class="text-center mb-6">
+            <h2 id="calendar-hero-title" class="text-2xl sm:text-3xl font-extrabold font-serif-title text-slate-100 tracking-wide">
+              Ashtapor — Year 299 PS
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-400 mt-1">
+              240 Days · 12 Months · 6-Day Weeks (Rubrus – Sanctus) · 20 Days/Month
+            </p>
+          </div>
+
+          <div id="calendar-mount"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- UNIFIED SLIDE-OVER CAMPAIGN JOURNAL (WORKS ON BOTH TABS)  -->
+    <!-- ========================================================= -->
+    <aside
+      id="pin-sidebar"
+      class="absolute top-0 right-0 h-full w-full sm:w-[400px] bg-[#121620] border-l border-slate-800 z-30 shadow-2xl transition-transform duration-300 translate-x-full flex flex-col"
+    >
+      <div class="p-3.5 border-b border-slate-800 flex items-center justify-between shrink-0">
+        <div>
+          <h2 id="sidebar-map-heading" class="text-sm font-bold font-serif-title text-slate-100 flex items-center gap-1.5">
+            <span>📜</span> Campaign Journal
           </h2>
-          <p class="text-xs sm:text-sm text-slate-400 mt-1">
-            240 Days · 12 Months · 6-Day Weeks (Rubrus – Sanctus) · 20 Days/Month
+          <p id="sidebar-map-subheading" class="text-[11px] text-slate-400">
+            All map landmarks & calendar entries
           </p>
         </div>
-
-        <div id="calendar-mount"></div>
+        <button
+          type="button"
+          onclick="toggleSidebar()"
+          class="text-slate-400 hover:text-slate-200 text-lg leading-none p-1 cursor-pointer"
+          title="Close Journal"
+        >
+          ✕
+        </button>
       </div>
-    </div>
-  </section>
+
+      <!-- Unified Filters & Multi-Mode Sort -->
+      <div class="p-2.5 border-b border-slate-800 bg-[#0e1118] flex flex-col gap-2 shrink-0">
+        <!-- Row 1: Source Type Tabs (All | Maps | Calendar) -->
+        <div class="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[11px]">
+          <button
+            type="button"
+            id="journal-source-all"
+            onclick="setJournalSourceFilter('all')"
+            class="flex-1 py-1 rounded-md font-bold bg-amber-500 text-slate-950 transition cursor-pointer"
+          >
+            All (<span id="journal-count-all">0</span>)
+          </button>
+          <button
+            type="button"
+            id="journal-source-maps"
+            onclick="setJournalSourceFilter('maps')"
+            class="flex-1 py-1 rounded-md font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer"
+          >
+            🗺️ Maps (<span id="journal-count-maps">0</span>)
+          </button>
+          <button
+            type="button"
+            id="journal-source-calendar"
+            onclick="setJournalSourceFilter('calendar')"
+            class="flex-1 py-1 rounded-md font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer"
+          >
+            📅 Calendar (<span id="journal-count-calendar">0</span>)
+          </button>
+        </div>
+
+        <!-- Row 2: Search Box -->
+        <input
+          type="text"
+          id="sidebar-search-input"
+          oninput="renderSidebarPins()"
+          placeholder="Search titles, notes, maps, dates..."
+          class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
+        />
+
+        <!-- Row 3: Sort By (Default, Date, Name, Type) + Owner Scope -->
+        <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+          <select
+            id="journal-sort-select"
+            onchange="setJournalSortMode(this.value)"
+            aria-label="Sort Journal Entries"
+            class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-amber-300 font-semibold focus:outline-none focus:border-amber-500 cursor-pointer"
+          >
+            <option value="default">Sort: Default</option>
+            <option value="date">Sort: Date</option>
+            <option value="name">Sort: Name (A–Z)</option>
+            <option value="type">Sort: Category</option>
+          </select>
+
+          <select
+            id="sidebar-scope-filter"
+            onchange="renderSidebarPins()"
+            aria-label="Filter by Ownership"
+            class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-300 focus:outline-none focus:border-amber-500 cursor-pointer"
+          >
+            <option value="all">Owner: All</option>
+            <option value="official">World Lore</option>
+            <option value="personal">My Pins</option>
+          </select>
+        </div>
+
+        <!-- Row 4: Current Map vs All Maps Switch (Shown when Map pins are visible) -->
+        <div id="sidebar-map-scope-row" class="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[11px]">
+          <button
+            type="button"
+            id="sidebar-btn-current-map"
+            onclick="setSidebarMapScope('current')"
+            class="flex-1 py-1 rounded-md font-bold bg-slate-800 text-amber-300 transition cursor-pointer"
+          >
+            Current Map Only
+          </button>
+          <button
+            type="button"
+            id="sidebar-btn-all-maps"
+            onclick="setSidebarMapScope('all')"
+            class="flex-1 py-1 rounded-md font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer"
+          >
+            All Maps
+          </button>
+        </div>
+      </div>
+
+      <div id="sidebar-pins-list" class="flex-1 overflow-y-auto custom-scrollbar p-3 flex flex-col gap-2">
+        <!-- Rendered via JS -->
+      </div>
+    </aside>
+
+  </div>
 
   <!-- ========================================================= -->
   <!-- MODAL 1: CREATE / EDIT MAP PIN (WITH OPTIONAL DATE LINK)  -->
@@ -518,7 +568,17 @@
             class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200 focus:outline-none focus:border-amber-500 custom-scrollbar select-text"
           ></textarea>
 
-          <div class="flex justify-end">
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <button
+              type="button"
+              onclick="startPlaceMapPinFromCalendar()"
+              class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-semibold transition flex items-center gap-1 cursor-pointer"
+              title="Switch to the map to drop a pin pre-filled with this title, notes, and date"
+            >
+              <span>📍</span>
+              <span>Place Pin on Map</span>
+            </button>
+
             <button
               type="submit"
               id="cal-submit-btn"
