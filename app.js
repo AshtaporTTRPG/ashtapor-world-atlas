@@ -1,9 +1,9 @@
 /**
  * ASHTAPOR WORLD ATLAS — APPLICATION ENGINE
  * Handles:
- * - Unified Campaign Journal (works on both Maps & Calendar with All/Maps/Calendar filters & Default/Date/Name/Type sorting)
- * - True two-way linking between Map Pins & Calendar Dates (linked calendar events render inside Map Pin popups & vice versa)
- * - "Place Pin on Map" shortcut directly from Calendar Day Modal with pre-filled fields
+ * - Many-to-many linking between Map Pins (linkedDates[]) & Calendar Pins (linkedMapPins[])
+ * - Dockable / Pinnable Unified Campaign Journal (overlay or side-by-side docked on desktop)
+ * - Larger, comfortable reading/typing typography & expanded Notes/Lore textareas
  * - Draggable personal map pins & unified 6 one-word categories
  * - LocalStorage persistence + Unified JSON Export/Import
  */
@@ -12,7 +12,8 @@ const STORAGE_KEYS = {
   MAP_PINS: "ashtapor_atlas_personal_map_pins_v1",
   CALENDAR_PINS: "ashtapor_atlas_personal_calendar_notes_v1",
   ACTIVE_MAP: "ashtapor_atlas_active_map_v1",
-  ACTIVE_VIEW: "ashtapor_atlas_active_view_v1"
+  ACTIVE_VIEW: "ashtapor_atlas_active_view_v1",
+  JOURNAL_DOCKED: "ashtapor_atlas_journal_docked_v1"
 };
 
 // Unified 6 One-Word Categories shared identically between Maps & Calendar
@@ -39,6 +40,50 @@ function normalizeCategory(rawCat) {
   return LEGACY_CATEGORY_MAP[rawCat] || "Note";
 }
 
+// Normalize map pin to always use linkedDates: Array<{ year, monthId, day }>
+function normalizeMapPinRecord(pin) {
+  const dates = [];
+  if (Array.isArray(pin.linkedDates)) {
+    pin.linkedDates.forEach((d) => {
+      if (d && d.year && d.monthId && d.day) {
+        dates.push({ year: Number(d.year), monthId: Number(d.monthId), day: Number(d.day) });
+      }
+    });
+  } else if (pin.linkedDate && pin.linkedDate.year && pin.linkedDate.monthId && pin.linkedDate.day) {
+    dates.push({
+      year: Number(pin.linkedDate.year),
+      monthId: Number(pin.linkedDate.monthId),
+      day: Number(pin.linkedDate.day)
+    });
+  }
+
+  return {
+    ...pin,
+    category: normalizeCategory(pin.category),
+    linkedDates: dates
+  };
+}
+
+// Normalize calendar pin to always use linkedMapPins: Array<{ mapId, pinId }>
+function normalizeCalendarPinRecord(item) {
+  const links = [];
+  if (Array.isArray(item.linkedMapPins)) {
+    item.linkedMapPins.forEach((lk) => {
+      if (lk && lk.mapId) {
+        links.push({ mapId: String(lk.mapId), pinId: lk.pinId ? String(lk.pinId) : "" });
+      }
+    });
+  } else if (item.mapId) {
+    links.push({ mapId: String(item.mapId), pinId: item.targetPinId ? String(item.targetPinId) : "" });
+  }
+
+  return {
+    ...item,
+    category: normalizeCategory(item.category || item.tag),
+    linkedMapPins: links
+  };
+}
+
 const CONFIG = window.ASHTAPOR_ATLAS_CONFIG;
 
 // Application State
@@ -53,20 +98,26 @@ let leafletMarkers = {};
 let pendingFocusPinId = null;
 let pendingEditMapPinId = null;
 
-// Pre-filled draft when jumping from Calendar -> "Place Pin on Map"
+// Draft state for many-to-many linking inside modals
+let draftMapPinDates = []; // Array<{ year, monthId, day }>
+let draftCalendarMapLinks = []; // Array<{ mapId, pinId }>
+
+// Pre-filled draft when jumping from Calendar -> "Place New Pin on Map"
 let pendingMapPinDraft = null;
 
 // Unified Journal State
+let isJournalOpen = false;
+let isJournalDocked = false;
 let journalSourceFilter = "all"; // "all" | "maps" | "calendar"
 let journalSortMode = "default"; // "default" | "date" | "name" | "type"
 let sidebarMapScope = "all"; // "current" | "all"
 
-// Active category filters on Map Canvas (all 6 enabled by default)
+// Active category filters on Map Canvas
 let visibleCategories = new Set(Object.keys(PIN_CATEGORIES));
 
 // Personal User Data (stored in localStorage)
 let personalMapPins = [];
-let personalCalendarPins = {}; // Key: "YEAR-MONTHID-DAY" -> Array<{ id, title, category, mapId, targetPinId, body, createdAt }>
+let personalCalendarPins = {}; // Key: "YEAR-MONTHID-DAY" -> Array<CalendarPin>
 
 // Calendar State
 let selectedYear = CONFIG.defaultCalendarYear || 299;
@@ -104,6 +155,21 @@ window.addEventListener("DOMContentLoaded", () => {
 
   const savedView = requestedView || localStorage.getItem(STORAGE_KEYS.ACTIVE_VIEW) || "maps";
   switchView(savedView === "calendar" ? "calendar" : "maps");
+
+  // Restore docked journal state on desktop if user previously pinned it
+  const savedDocked = localStorage.getItem(STORAGE_KEYS.JOURNAL_DOCKED) === "true";
+  if (savedDocked && window.innerWidth >= 1024) {
+    isJournalDocked = true;
+    isJournalOpen = true;
+    applyJournalLayoutClasses();
+  }
+});
+
+window.addEventListener("resize", () => {
+  if (isJournalDocked && window.innerWidth < 1024) {
+    isJournalDocked = false;
+    applyJournalLayoutClasses();
+  }
 });
 
 function loadUserStorage() {
@@ -111,9 +177,7 @@ function loadUserStorage() {
     const rawPins = localStorage.getItem(STORAGE_KEYS.MAP_PINS);
     if (rawPins) {
       const parsed = JSON.parse(rawPins);
-      personalMapPins = Array.isArray(parsed)
-        ? parsed.map((p) => ({ ...p, category: normalizeCategory(p.category) }))
-        : [];
+      personalMapPins = Array.isArray(parsed) ? parsed.map(normalizeMapPinRecord) : [];
     }
   } catch (err) {
     console.warn("Could not load personal map pins:", err);
@@ -127,10 +191,7 @@ function loadUserStorage() {
       if (parsed && typeof parsed === "object") {
         Object.keys(parsed).forEach((dateKey) => {
           if (Array.isArray(parsed[dateKey])) {
-            parsed[dateKey] = parsed[dateKey].map((item) => ({
-              ...item,
-              category: normalizeCategory(item.category || item.tag)
-            }));
+            parsed[dateKey] = parsed[dateKey].map(normalizeCalendarPinRecord);
           }
         });
         personalCalendarPins = parsed;
@@ -198,11 +259,11 @@ function switchView(viewName) {
     calEl.classList.add("hidden");
     calEl.classList.remove("flex");
 
-    btnMaps.className = "px-3 py-1 rounded-md font-bold transition flex items-center gap-1.5 bg-amber-500 text-slate-950 shadow-sm cursor-pointer";
-    btnCal.className = "px-3 py-1 rounded-md font-semibold transition flex items-center gap-1.5 text-slate-400 hover:text-slate-100 cursor-pointer";
+    btnMaps.className = "px-3.5 py-1.5 rounded-md font-bold transition flex items-center gap-1.5 bg-amber-500 text-slate-950 shadow-sm cursor-pointer";
+    btnCal.className = "px-3.5 py-1.5 rounded-md font-semibold transition flex items-center gap-1.5 text-slate-400 hover:text-slate-100 cursor-pointer";
 
     if (mapInstance) {
-      setTimeout(() => mapInstance.invalidateSize(), 50);
+      setTimeout(() => mapInstance.invalidateSize(), 60);
     }
   } else {
     calEl.classList.remove("hidden");
@@ -210,8 +271,8 @@ function switchView(viewName) {
     mapsEl.classList.add("hidden");
     mapsEl.classList.remove("flex");
 
-    btnCal.className = "px-3 py-1 rounded-md font-bold transition flex items-center gap-1.5 bg-amber-500 text-slate-950 shadow-sm cursor-pointer";
-    btnMaps.className = "px-3 py-1 rounded-md font-semibold transition flex items-center gap-1.5 text-slate-400 hover:text-slate-100 cursor-pointer";
+    btnCal.className = "px-3.5 py-1.5 rounded-md font-bold transition flex items-center gap-1.5 bg-amber-500 text-slate-950 shadow-sm cursor-pointer";
+    btnMaps.className = "px-3.5 py-1.5 rounded-md font-semibold transition flex items-center gap-1.5 text-slate-400 hover:text-slate-100 cursor-pointer";
   }
 
   updateHeaderJournalCount();
@@ -244,7 +305,7 @@ function copyShareableLink() {
 }
 
 // =========================================================
-// MAP VIEWER & PIN MANAGEMENT
+// MAP VIEWER & MANY-TO-MANY PIN MANAGEMENT
 // =========================================================
 function populateMapDropdowns() {
   const mapOptionsHtml = Object.values(CONFIG.maps)
@@ -258,7 +319,7 @@ function populateMapDropdowns() {
 
   const calMapLinkDropdown = document.getElementById("cal-pin-map-link");
   if (calMapLinkDropdown) {
-    calMapLinkDropdown.innerHTML = `<option value="">None</option>` + mapOptionsHtml;
+    calMapLinkDropdown.innerHTML = `<option value="">Select Map...</option>` + mapOptionsHtml;
   }
 }
 
@@ -284,18 +345,53 @@ function populateDateDropdowns() {
   }
 }
 
-function toggleMapPinDateFields() {
-  const toggle = document.getElementById("pin-link-date-toggle");
-  const fields = document.getElementById("pin-link-date-fields");
-  if (!toggle || !fields) return;
+function renderMapPinDraftDateChips() {
+  const container = document.getElementById("pin-linked-dates-chips");
+  if (!container) return;
 
-  if (toggle.checked) {
-    fields.classList.remove("hidden");
-    fields.classList.add("grid");
-  } else {
-    fields.classList.add("hidden");
-    fields.classList.remove("grid");
+  if (draftMapPinDates.length === 0) {
+    container.innerHTML = `<span class="text-xs text-slate-500 italic">No dates linked yet.</span>`;
+    return;
   }
+
+  container.innerHTML = draftMapPinDates
+    .map((d, idx) => {
+      const label = formatLinkedDateLabel(d);
+      return `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-950/80 text-sky-200 border border-sky-700/60 text-xs font-medium">
+          <span>📅 ${escapeHtml(label)}</span>
+          <button
+            type="button"
+            onclick="removeDateFromMapPinDraft(${idx})"
+            class="text-sky-400 hover:text-rose-400 font-bold cursor-pointer"
+            title="Remove linked date"
+          >
+            ✕
+          </button>
+        </span>
+      `;
+    })
+    .join("");
+}
+
+function addDateToMapPinDraft() {
+  const year = Math.max(1, parseInt(document.getElementById("pin-date-year").value, 10) || 299);
+  const monthId = parseInt(document.getElementById("pin-date-month").value, 10) || 1;
+  const day = parseInt(document.getElementById("pin-date-day").value, 10) || 1;
+
+  const alreadyExists = draftMapPinDates.some(
+    (d) => d.year === year && d.monthId === monthId && d.day === day
+  );
+  if (!alreadyExists) {
+    draftMapPinDates.push({ year, monthId, day });
+    draftMapPinDates.sort((a, b) => a.year - b.year || a.monthId - b.monthId || a.day - b.day);
+  }
+  renderMapPinDraftDateChips();
+}
+
+function removeDateFromMapPinDraft(index) {
+  draftMapPinDates.splice(index, 1);
+  renderMapPinDraftDateChips();
 }
 
 function renderCategoryFilterPills() {
@@ -309,7 +405,7 @@ function renderCategoryFilterPills() {
         <button
           type="button"
           onclick="toggleCategoryFilter('${key}')"
-          class="px-2 py-1 rounded-md text-[11px] font-semibold border transition flex items-center gap-1 shrink-0 cursor-pointer ${
+          class="px-2.5 py-1 rounded-md text-xs font-semibold border transition flex items-center gap-1 shrink-0 cursor-pointer ${
             isActive
               ? "bg-slate-800 text-slate-100 border-slate-600 shadow-sm"
               : "bg-slate-950/60 text-slate-500 border-slate-800/80 opacity-60 hover:opacity-90"
@@ -416,7 +512,7 @@ function setupMapViewer() {
       <div class="h-full w-full flex flex-col items-center justify-center p-6 text-center text-slate-400">
         <div class="text-4xl mb-3">🗺️</div>
         <h2 class="text-lg font-serif-title text-amber-400 font-bold mb-1">${mapCfg.name} Image Not Uploaded Yet</h2>
-        <p class="text-xs text-slate-300 max-w-md">
+        <p class="text-sm text-slate-300 max-w-md">
           Upload <code class="text-amber-300 font-mono-math">${mapCfg.file}</code> to your GitHub repository to view this map.
         </p>
       </div>
@@ -442,12 +538,12 @@ function togglePinDropMode() {
   const icon = document.getElementById("drop-mode-icon");
 
   if (isDropMode) {
-    btn.className = "px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold transition flex items-center gap-1.5 shadow animate-pulse cursor-pointer";
+    btn.className = "px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold transition flex items-center gap-1.5 shadow animate-pulse cursor-pointer";
     text.innerText = pendingMapPinDraft ? `Click Map for "${pendingMapPinDraft.title}"` : "Click Map to Place Pin";
     icon.innerText = "🎯";
     mapInstance.getContainer().style.cursor = "crosshair";
   } else {
-    btn.className = "px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition flex items-center gap-1.5 shadow cursor-pointer";
+    btn.className = "px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition flex items-center gap-1.5 shadow cursor-pointer";
     text.innerText = "+ Drop Pin";
     icon.innerText = "📍";
     mapInstance.getContainer().style.cursor = "";
@@ -473,19 +569,12 @@ function openCreatePinModal(prefillDraft = null) {
   document.getElementById("pin-category-select").value = normalizeCategory(prefillDraft?.category || "Location");
   document.getElementById("pin-notes-input").value = prefillDraft?.notes || "";
 
-  const toggle = document.getElementById("pin-link-date-toggle");
-  if (prefillDraft?.linkedDate) {
-    toggle.checked = true;
-    document.getElementById("pin-date-year").value = prefillDraft.linkedDate.year;
-    document.getElementById("pin-date-month").value = String(prefillDraft.linkedDate.monthId);
-    document.getElementById("pin-date-day").value = String(prefillDraft.linkedDate.day);
-  } else {
-    toggle.checked = false;
-    document.getElementById("pin-date-year").value = selectedYear;
-    document.getElementById("pin-date-month").value = "1";
-    document.getElementById("pin-date-day").value = "1";
-  }
-  toggleMapPinDateFields();
+  document.getElementById("pin-date-year").value = prefillDraft?.linkedDate?.year || selectedYear;
+  document.getElementById("pin-date-month").value = String(prefillDraft?.linkedDate?.monthId || 1);
+  document.getElementById("pin-date-day").value = String(prefillDraft?.linkedDate?.day || 1);
+
+  draftMapPinDates = prefillDraft?.linkedDate ? [{ ...prefillDraft.linkedDate }] : [];
+  renderMapPinDraftDateChips();
 
   const modal = document.getElementById("pin-modal");
   modal.classList.remove("hidden");
@@ -507,19 +596,12 @@ function openEditPinModal(id) {
   document.getElementById("pin-category-select").value = normalizeCategory(pin.category);
   document.getElementById("pin-notes-input").value = pin.notes || "";
 
-  const toggle = document.getElementById("pin-link-date-toggle");
-  if (pin.linkedDate && pin.linkedDate.year && pin.linkedDate.monthId && pin.linkedDate.day) {
-    toggle.checked = true;
-    document.getElementById("pin-date-year").value = pin.linkedDate.year;
-    document.getElementById("pin-date-month").value = String(pin.linkedDate.monthId);
-    document.getElementById("pin-date-day").value = String(pin.linkedDate.day);
-  } else {
-    toggle.checked = false;
-    document.getElementById("pin-date-year").value = selectedYear;
-    document.getElementById("pin-date-month").value = "1";
-    document.getElementById("pin-date-day").value = "1";
-  }
-  toggleMapPinDateFields();
+  document.getElementById("pin-date-year").value = selectedYear;
+  document.getElementById("pin-date-month").value = "1";
+  document.getElementById("pin-date-day").value = "1";
+
+  draftMapPinDates = Array.isArray(pin.linkedDates) ? pin.linkedDates.map((d) => ({ ...d })) : [];
+  renderMapPinDraftDateChips();
 
   const modal = document.getElementById("pin-modal");
   modal.classList.remove("hidden");
@@ -532,6 +614,7 @@ function closePinModal() {
   modal.classList.remove("flex");
   pendingCoords = null;
   editingPinId = null;
+  draftMapPinDates = [];
 }
 
 function submitPinModal() {
@@ -541,13 +624,7 @@ function submitPinModal() {
 
   if (!title || !pendingCoords) return;
 
-  let linkedDate = null;
-  if (document.getElementById("pin-link-date-toggle").checked) {
-    const year = Math.max(1, parseInt(document.getElementById("pin-date-year").value, 10) || 299);
-    const monthId = parseInt(document.getElementById("pin-date-month").value, 10) || 1;
-    const day = parseInt(document.getElementById("pin-date-day").value, 10) || 1;
-    linkedDate = { year, monthId, day };
-  }
+  const savedDates = draftMapPinDates.map((d) => ({ ...d }));
 
   if (editingPinId) {
     const idx = personalMapPins.findIndex((p) => p.id === editingPinId);
@@ -557,7 +634,7 @@ function submitPinModal() {
         title,
         category,
         notes,
-        linkedDate,
+        linkedDates: savedDates,
         updatedAt: Date.now()
       };
     }
@@ -570,7 +647,7 @@ function submitPinModal() {
       title,
       category,
       notes,
-      linkedDate,
+      linkedDates: savedDates,
       createdAt: Date.now()
     });
   }
@@ -590,30 +667,28 @@ function deletePersonalMapPin(id) {
 function getPinsForMap(targetMapId) {
   const official = (CONFIG.officialMapPins || [])
     .filter((p) => p.mapId === targetMapId)
-    .map((p) => ({ ...p, category: normalizeCategory(p.category), isOfficial: true }));
+    .map((p) => ({ ...normalizeMapPinRecord(p), isOfficial: true }));
 
   const personal = personalMapPins
     .filter((p) => p.mapId === targetMapId)
-    .map((p) => ({ ...p, category: normalizeCategory(p.category), isOfficial: false }));
+    .map((p) => ({ ...normalizeMapPinRecord(p), isOfficial: false }));
 
   return [...official, ...personal];
 }
 
 function getAllCombinedMapPins() {
   const official = (CONFIG.officialMapPins || []).map((p) => ({
-    ...p,
-    category: normalizeCategory(p.category),
+    ...normalizeMapPinRecord(p),
     isOfficial: true
   }));
   const personal = personalMapPins.map((p) => ({
-    ...p,
-    category: normalizeCategory(p.category),
+    ...normalizeMapPinRecord(p),
     isOfficial: false
   }));
   return [...official, ...personal];
 }
 
-// Find all Calendar Pins that explicitly point to a specific Map Pin ID
+// Find all Calendar Pins that link to a specific Map Pin ID (Many-to-Many)
 function getCalendarPinsLinkedToMapPin(mapPinId) {
   const results = [];
   Object.entries(personalCalendarPins).forEach(([dateKey, list]) => {
@@ -623,14 +698,16 @@ function getCalendarPinsLinkedToMapPin(mapPinId) {
     const day = parseInt(dStr, 10);
 
     list.forEach((cp) => {
-      if (cp.targetPinId === mapPinId) {
+      const normalized = normalizeCalendarPinRecord(cp);
+      const matchesPin = normalized.linkedMapPins.some((lk) => lk.pinId === mapPinId);
+      if (matchesPin) {
         results.push({
           year,
           monthId,
           day,
           dateKey,
           label: formatLinkedDateLabel({ year, monthId, day }),
-          pin: cp
+          pin: normalized
         });
       }
     });
@@ -656,7 +733,7 @@ function jumpFromMapToDate(year, monthId, day) {
 function createPinMarkerIcon(categoryKey, isOfficial) {
   const cat = PIN_CATEGORIES[normalizeCategory(categoryKey)] || PIN_CATEGORIES.Note;
   const officialBadge = isOfficial
-    ? `<span style="position:absolute;top:-3px;right:-3px;width:10px;height:10px;border-radius:9999px;background:#fbbf24;border:1.5px solid #090d16;" title="Official World Lore"></span>`
+    ? `<span style="position:absolute;top:-3px;right:-3px;width:10px;height:10px;border-radius:9999px;background:#fbbf24;border:1.5px solid #090d16;" title="World Lore"></span>`
     : "";
 
   return L.divIcon({
@@ -666,8 +743,8 @@ function createPinMarkerIcon(categoryKey, isOfficial) {
         class="pin-pulse"
         style="
           position: relative;
-          width: 32px;
-          height: 32px;
+          width: 34px;
+          height: 34px;
           border-radius: 9999px;
           background-color: #141824;
           border: 2.5px solid ${cat.color};
@@ -675,7 +752,7 @@ function createPinMarkerIcon(categoryKey, isOfficial) {
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: 15px;
+          font-size: 16px;
           line-height: 1;
           cursor: pointer;
         "
@@ -684,9 +761,9 @@ function createPinMarkerIcon(categoryKey, isOfficial) {
         ${officialBadge}
       </div>
     `,
-    iconSize: [32, 32],
-    iconAnchor: [16, 16],
-    popupAnchor: [0, -18]
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
+    popupAnchor: [0, -19]
   });
 }
 
@@ -722,28 +799,39 @@ function renderAllMapPins() {
       });
     }
 
-    // 1. Direct Date Attached to Map Pin
-    const linkedDateLabel = formatLinkedDateLabel(pin.linkedDate);
-    const directDateHtml = linkedDateLabel
-      ? `<button type="button" onclick="jumpFromMapToDate(${pin.linkedDate.year}, ${pin.linkedDate.monthId}, ${pin.linkedDate.day})" class="text-left text-[10px] px-2 py-1 rounded bg-sky-950/70 hover:bg-sky-900/80 text-sky-300 border border-sky-700/60 font-semibold transition cursor-pointer">📅 ${escapeHtml(linkedDateLabel)} →</button>`
-      : "";
+    // 1. Direct Dates Attached to Map Pin (Many-to-Many)
+    const directDates = Array.isArray(pin.linkedDates) ? pin.linkedDates : [];
+    const directDatesHtml =
+      directDates.length > 0
+        ? `<div class="space-y-1">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Linked Dates</div>
+            <div class="flex flex-wrap gap-1">
+              ${directDates
+                .map((d) => {
+                  const lbl = formatLinkedDateLabel(d);
+                  return `<button type="button" onclick="jumpFromMapToDate(${d.year}, ${d.monthId}, ${d.day})" class="text-left text-xs px-2 py-1 rounded bg-sky-950/80 hover:bg-sky-900 text-sky-200 border border-sky-700/60 font-medium transition cursor-pointer">📅 ${escapeHtml(lbl)} →</button>`;
+                })
+                .join("")}
+            </div>
+          </div>`
+        : "";
 
-    // 2. Calendar Events Linked to this Map Pin from the Calendar Tab (Bidirectional)
+    // 2. Calendar Events Linked to this Map Pin from the Calendar Tab
     const reverseLinkedEvents = getCalendarPinsLinkedToMapPin(pin.id);
     const reverseEventsHtml =
       reverseLinkedEvents.length > 0
         ? `<div class="space-y-1 pt-0.5">
-            <div class="text-[9px] font-bold uppercase tracking-wider text-emerald-400">Linked Calendar Events</div>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Linked Calendar Events</div>
             ${reverseLinkedEvents
               .map(
                 (ev) => `
                 <button
                   type="button"
                   onclick="jumpFromMapToDate(${ev.year}, ${ev.monthId}, ${ev.day})"
-                  class="w-full text-left text-[10px] px-2 py-1 rounded bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-200 border border-emerald-700/50 transition cursor-pointer flex items-center justify-between gap-1"
+                  class="w-full text-left text-xs px-2 py-1 rounded bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-200 border border-emerald-700/50 transition cursor-pointer flex items-center justify-between gap-1.5"
                 >
                   <span class="truncate">📅 ${escapeHtml(ev.pin.title)}</span>
-                  <span class="font-mono-math text-[9px] text-emerald-400 shrink-0">${escapeHtml(ev.label)} →</span>
+                  <span class="font-mono-math text-[11px] text-emerald-400 shrink-0">${escapeHtml(ev.label)} →</span>
                 </button>
               `
               )
@@ -752,36 +840,36 @@ function renderAllMapPins() {
         : "";
 
     const actionsHtml = pin.isOfficial
-      ? `<span class="text-[10px] text-amber-400/90 font-semibold">World Lore</span>`
+      ? `<span class="text-xs text-amber-400/90 font-semibold">World Lore</span>`
       : `
-        <div class="flex items-center gap-2">
-          <button type="button" onclick="openEditPinModal('${pin.id}')" class="text-amber-400 hover:underline cursor-pointer">Edit</button>
-          <button type="button" onclick="deletePersonalMapPin('${pin.id}')" class="text-rose-400 hover:underline cursor-pointer">Delete</button>
+        <div class="flex items-center gap-3">
+          <button type="button" onclick="openEditPinModal('${pin.id}')" class="text-amber-400 hover:underline font-semibold cursor-pointer">Edit</button>
+          <button type="button" onclick="deletePersonalMapPin('${pin.id}')" class="text-rose-400 hover:underline font-semibold cursor-pointer">Delete</button>
         </div>
       `;
 
     const popupHtml = `
-      <div class="p-2 flex flex-col gap-2 min-w-[220px] max-w-[280px] text-xs select-text">
-        <div class="border-b border-slate-800 pb-1.5">
-          <span class="text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${
+      <div class="p-2.5 flex flex-col gap-2.5 min-w-[260px] max-w-[330px] text-sm select-text">
+        <div class="border-b border-slate-800 pb-2">
+          <span class="text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider ${
             pin.isOfficial
               ? "bg-amber-950 text-amber-300 border border-amber-700"
               : "bg-slate-800 text-slate-300 border border-slate-700"
           }">
-            ${pin.isOfficial ? "👑 Official Lore" : "📌 My Pin"}
+            ${pin.isOfficial ? "👑 World Lore" : "📌 My Pin"}
           </span>
-          <h4 class="font-bold text-sm text-slate-100 font-serif-title mt-1 leading-snug">${escapeHtml(pin.title)}</h4>
-          <span class="text-[10px] text-slate-400 font-medium">${cat.icon} ${cat.label}</span>
+          <h4 class="font-bold text-base text-slate-100 font-serif-title mt-1.5 leading-snug">${escapeHtml(pin.title)}</h4>
+          <span class="text-xs text-slate-400 font-medium">${cat.icon} ${cat.label}</span>
         </div>
 
-        <p class="text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">${
+        <p class="text-sm text-slate-200 whitespace-pre-wrap leading-relaxed max-h-40 overflow-y-auto custom-scrollbar">${
           pin.notes ? escapeHtml(pin.notes) : '<span class="italic text-slate-500">No notes added.</span>'
         }</p>
 
-        ${directDateHtml}
+        ${directDatesHtml}
         ${reverseEventsHtml}
 
-        <div class="flex items-center justify-between pt-1 border-t border-slate-800 text-[10px] text-slate-500">
+        <div class="flex items-center justify-between pt-2 border-t border-slate-800 text-xs text-slate-400">
           <span>${pin.isOfficial ? "Locked" : "Drag pin to move"}</span>
           ${actionsHtml}
         </div>
@@ -840,12 +928,14 @@ function getMilestonesForDate(year, monthId, day) {
 }
 
 function getMapPinsLinkedToDate(year, monthId, day) {
-  return getAllCombinedMapPins().filter(
-    (p) =>
-      p.linkedDate &&
-      Number(p.linkedDate.year) === Number(year) &&
-      Number(p.linkedDate.monthId) === Number(monthId) &&
-      Number(p.linkedDate.day) === Number(day)
+  return getAllCombinedMapPins().filter((p) =>
+    Array.isArray(p.linkedDates) &&
+    p.linkedDates.some(
+      (d) =>
+        Number(d.year) === Number(year) &&
+        Number(d.monthId) === Number(monthId) &&
+        Number(d.day) === Number(day)
+    )
   );
 }
 
@@ -1009,8 +1099,66 @@ function populateCalendarMapPinOptions(selectedMapId, preselectedPinId = "") {
   }
 }
 
+function formatMapPinLinkLabel(linkObj) {
+  const mapCfg = CONFIG.maps[linkObj.mapId];
+  const mapName = mapCfg ? mapCfg.name : linkObj.mapId;
+  if (!linkObj.pinId) return mapName;
+
+  const pinObj = getPinsForMap(linkObj.mapId).find((p) => p.id === linkObj.pinId);
+  return pinObj ? `${mapName} → ${pinObj.title}` : mapName;
+}
+
+function renderCalendarDraftMapLinksChips() {
+  const container = document.getElementById("cal-linked-map-pins-chips");
+  if (!container) return;
+
+  if (draftCalendarMapLinks.length === 0) {
+    container.innerHTML = `<span class="text-xs text-slate-500 italic">No maps or pins linked yet.</span>`;
+    return;
+  }
+
+  container.innerHTML = draftCalendarMapLinks
+    .map((lk, idx) => {
+      const label = formatMapPinLinkLabel(lk);
+      return `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-500/40 text-xs font-medium">
+          <span>🗺️ ${escapeHtml(label)}</span>
+          <button
+            type="button"
+            onclick="removeMapPinFromCalendarDraft(${idx})"
+            class="text-amber-400 hover:text-rose-400 font-bold cursor-pointer"
+            title="Remove linked map pin"
+          >
+            ✕
+          </button>
+        </span>
+      `;
+    })
+    .join("");
+}
+
+function addMapPinToCalendarDraft() {
+  const mapId = document.getElementById("cal-pin-map-link").value;
+  if (!mapId) return;
+  const pinId = document.getElementById("cal-pin-target-pin").value || "";
+
+  const alreadyExists = draftCalendarMapLinks.some(
+    (lk) => lk.mapId === mapId && lk.pinId === pinId
+  );
+  if (!alreadyExists) {
+    draftCalendarMapLinks.push({ mapId, pinId });
+  }
+  renderCalendarDraftMapLinksChips();
+}
+
+function removeMapPinFromCalendarDraft(index) {
+  draftCalendarMapLinks.splice(index, 1);
+  renderCalendarDraftMapLinksChips();
+}
+
 function resetCalendarPinForm() {
   editingCalendarPinId = null;
+  draftCalendarMapLinks = [];
   document.getElementById("cal-form-heading").innerHTML = `<span>📍</span><span>Drop Pin on This Date</span>`;
   document.getElementById("cal-cancel-edit-btn").classList.add("hidden");
   document.getElementById("cal-submit-btn").innerText = "+ Save Pin";
@@ -1018,22 +1166,27 @@ function resetCalendarPinForm() {
   document.getElementById("cal-pin-category").value = "Note";
   document.getElementById("cal-pin-map-link").value = "";
   populateCalendarMapPinOptions("");
+  renderCalendarDraftMapLinksChips();
   document.getElementById("cal-pin-body").value = "";
 }
 
 function startEditCalendarPin(dateKey, pinId) {
   const list = personalCalendarPins[dateKey] || [];
-  const target = list.find((p) => p.id === pinId);
-  if (!target) return;
+  const rawTarget = list.find((p) => p.id === pinId);
+  if (!rawTarget) return;
 
+  const target = normalizeCalendarPinRecord(rawTarget);
   editingCalendarPinId = pinId;
+  draftCalendarMapLinks = target.linkedMapPins.map((lk) => ({ ...lk }));
+
   document.getElementById("cal-form-heading").innerHTML = `<span>✏️</span><span>Edit Date Pin</span>`;
   document.getElementById("cal-cancel-edit-btn").classList.remove("hidden");
   document.getElementById("cal-submit-btn").innerText = "Save Changes";
   document.getElementById("cal-pin-title").value = target.title;
   document.getElementById("cal-pin-category").value = normalizeCategory(target.category);
-  document.getElementById("cal-pin-map-link").value = target.mapId || "";
-  populateCalendarMapPinOptions(target.mapId || "", target.targetPinId || "");
+  document.getElementById("cal-pin-map-link").value = "";
+  populateCalendarMapPinOptions("");
+  renderCalendarDraftMapLinksChips();
   document.getElementById("cal-pin-body").value = target.body || "";
   document.getElementById("cal-pin-title").focus();
 }
@@ -1042,7 +1195,11 @@ function startPlaceMapPinFromCalendar() {
   if (!activeModalDate) return;
   const title = document.getElementById("cal-pin-title").value.trim() || "New Landmark";
   const category = normalizeCategory(document.getElementById("cal-pin-category").value);
-  const chosenMapId = document.getElementById("cal-pin-map-link").value || activeMapId || "durin";
+  const chosenMapId =
+    document.getElementById("cal-pin-map-link").value ||
+    draftCalendarMapLinks[0]?.mapId ||
+    activeMapId ||
+    "durin";
   const notes = document.getElementById("cal-pin-body").value.trim();
 
   pendingMapPinDraft = {
@@ -1089,6 +1246,7 @@ function closeCalendarDayModal() {
   modal.classList.remove("flex");
   activeModalDate = null;
   editingCalendarPinId = null;
+  draftCalendarMapLinks = [];
 }
 
 function jumpFromCalendarToMap(mapId, targetPinId = "", openEditAfter = false) {
@@ -1129,7 +1287,7 @@ function renderCalendarDayModalBody() {
   const milestones = getMilestonesForDate(year, monthId, day);
   milestones.forEach((ms) => {
     officialItems.push(`
-      <div class="p-2 rounded-lg bg-amber-950/50 border border-amber-500/50 text-amber-200 flex items-center gap-2">
+      <div class="p-2.5 rounded-lg bg-amber-950/50 border border-amber-500/50 text-amber-200 flex items-center gap-2 text-sm">
         <span>${ms.icon || "🚩"}</span>
         <span class="font-bold">${escapeHtml(ms.label)}</span>
       </div>
@@ -1139,7 +1297,7 @@ function renderCalendarDayModalBody() {
   const recurringEvt = monthObj?.events?.[day];
   if (recurringEvt) {
     officialItems.push(`
-      <div class="p-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 flex items-center gap-2">
+      <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 flex items-center gap-2 text-sm">
         <span>${recurringEvt.icon || "✨"}</span>
         <span class="font-semibold">${escapeHtml(recurringEvt.label)}</span>
       </div>
@@ -1148,7 +1306,7 @@ function renderCalendarDayModalBody() {
 
   if (weekdayName === "Sanctus") {
     officialItems.push(`
-      <div class="p-2 rounded-lg bg-blue-950/30 border border-blue-800/50 text-blue-300 flex items-center gap-2">
+      <div class="p-2.5 rounded-lg bg-blue-950/30 border border-blue-800/50 text-blue-300 flex items-center gap-2 text-sm">
         <span>🕊️</span>
         <span>Sanctus Blessing (6th Day of the Week)</span>
       </div>
@@ -1158,7 +1316,7 @@ function renderCalendarDayModalBody() {
   const yearSpecific = (CONFIG.officialYearEvents && CONFIG.officialYearEvents[dateKey]) || [];
   yearSpecific.forEach((evt) => {
     officialItems.push(`
-      <div class="p-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 flex items-center gap-2">
+      <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 flex items-center gap-2 text-sm">
         <span>${evt.icon || "📜"}</span>
         <span class="font-semibold">${escapeHtml(evt.label)}</span>
       </div>
@@ -1168,15 +1326,15 @@ function renderCalendarDayModalBody() {
   officialList.innerHTML =
     officialItems.length > 0
       ? officialItems.join("")
-      : `<div class="text-slate-500 italic">No scheduled holidays or celestial events on this date.</div>`;
+      : `<div class="text-slate-500 italic text-xs">No scheduled holidays or celestial events on this date.</div>`;
 
   // 2. Personal Calendar Pins + Map Pins linked to this date
   const personalList = document.getElementById("cal-modal-personal-list");
-  const calPins = personalCalendarPins[dateKey] || [];
+  const calPins = (personalCalendarPins[dateKey] || []).map(normalizeCalendarPinRecord);
   const linkedMapPins = getMapPinsLinkedToDate(year, monthId, day);
 
   if (calPins.length === 0 && linkedMapPins.length === 0) {
-    personalList.innerHTML = `<div class="text-slate-500 italic">No personal pins dropped on this date yet.</div>`;
+    personalList.innerHTML = `<div class="text-slate-500 italic text-xs">No personal pins dropped on this date yet.</div>`;
     return;
   }
 
@@ -1184,50 +1342,47 @@ function renderCalendarDayModalBody() {
 
   calPins.forEach((p) => {
     const cat = PIN_CATEGORIES[normalizeCategory(p.category)] || PIN_CATEGORIES.Note;
-    const linkedMap = p.mapId && CONFIG.maps[p.mapId] ? CONFIG.maps[p.mapId] : null;
-    let mapLinkLabel = "";
-    if (linkedMap) {
-      const targetPinObj = p.targetPinId
-        ? getPinsForMap(linkedMap.id).find((mp) => mp.id === p.targetPinId)
-        : null;
-      mapLinkLabel = targetPinObj
-        ? `${linkedMap.name} → ${targetPinObj.title}`
-        : linkedMap.name;
-    }
-
-    const mapLinkBtn = linkedMap
-      ? `<button type="button" onclick="jumpFromCalendarToMap('${linkedMap.id}', '${p.targetPinId || ""}')" class="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-semibold transition cursor-pointer">🗺️ ${escapeHtml(mapLinkLabel)} →</button>`
-      : "";
+    const linksHtml =
+      p.linkedMapPins.length > 0
+        ? `<div class="flex flex-wrap gap-1.5 pt-1">
+            ${p.linkedMapPins
+              .map((lk) => {
+                const lbl = formatMapPinLinkLabel(lk);
+                return `<button type="button" onclick="jumpFromCalendarToMap('${lk.mapId}', '${lk.pinId || ""}')" class="text-xs px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-semibold transition cursor-pointer">🗺️ ${escapeHtml(lbl)} →</button>`;
+              })
+              .join("")}
+          </div>`
+        : "";
 
     htmlBlocks.push(`
-      <div class="p-2.5 rounded-lg bg-emerald-950/25 border border-emerald-700/40 space-y-1.5">
+      <div class="p-3 rounded-xl bg-emerald-950/25 border border-emerald-700/40 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/60 text-emerald-300 font-bold">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs px-2 py-0.5 rounded bg-emerald-900/60 text-emerald-300 font-bold">
               ${cat.icon} ${cat.label}
             </span>
-            <span class="font-bold text-slate-100">${escapeHtml(p.title)}</span>
+            <span class="font-bold text-base text-slate-100">${escapeHtml(p.title)}</span>
           </div>
-          <div class="flex items-center gap-2 shrink-0">
+          <div class="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               onclick="startEditCalendarPin('${dateKey}', '${p.id}')"
-              class="text-[11px] text-amber-400 hover:underline cursor-pointer"
+              class="text-xs text-amber-400 hover:underline font-semibold cursor-pointer"
             >
               Edit
             </button>
             <button
               type="button"
               onclick="deleteCalendarDayPin('${dateKey}', '${p.id}')"
-              class="text-slate-400 hover:text-rose-400 text-xs px-1 cursor-pointer"
+              class="text-slate-400 hover:text-rose-400 text-sm px-1 cursor-pointer"
               title="Delete pin"
             >
               ✕
             </button>
           </div>
         </div>
-        ${p.body ? `<p class="text-slate-300 whitespace-pre-wrap leading-relaxed select-text">${escapeHtml(p.body)}</p>` : ""}
-        ${mapLinkBtn ? `<div class="pt-0.5">${mapLinkBtn}</div>` : ""}
+        ${p.body ? `<p class="text-sm text-slate-200 whitespace-pre-wrap leading-relaxed select-text">${escapeHtml(p.body)}</p>` : ""}
+        ${linksHtml}
       </div>
     `);
   });
@@ -1237,29 +1392,29 @@ function renderCalendarDayModalBody() {
     const mapCfg = CONFIG.maps[mp.mapId];
     const mapName = mapCfg ? mapCfg.name : mp.mapId;
     const editMapPinBtn = !mp.isOfficial
-      ? `<button type="button" onclick="jumpFromCalendarToMap('${mp.mapId}', '${mp.id}', true)" class="text-[10px] text-amber-400 hover:underline cursor-pointer">Edit Map Pin</button>`
+      ? `<button type="button" onclick="jumpFromCalendarToMap('${mp.mapId}', '${mp.id}', true)" class="text-xs text-amber-400 hover:underline font-semibold cursor-pointer">Edit Map Pin</button>`
       : "";
 
     htmlBlocks.push(`
-      <div class="p-2.5 rounded-lg bg-amber-950/25 border border-amber-700/40 space-y-1.5">
+      <div class="p-3 rounded-xl bg-amber-950/25 border border-amber-700/40 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-900/60 text-amber-300 font-bold">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs px-2 py-0.5 rounded bg-amber-900/60 text-amber-300 font-bold">
               ${cat.icon} ${cat.label}
             </span>
-            <span class="font-bold text-slate-100">${escapeHtml(mp.title)}</span>
+            <span class="font-bold text-base text-slate-100">${escapeHtml(mp.title)}</span>
           </div>
-          <div class="flex items-center gap-2 shrink-0">
+          <div class="flex items-center gap-2.5 shrink-0">
             ${editMapPinBtn}
-            <span class="text-[10px] text-amber-400/80 font-mono-math">Map Pin</span>
+            <span class="text-xs text-amber-400/80 font-mono-math">Map Pin</span>
           </div>
         </div>
-        ${mp.notes ? `<p class="text-slate-300 whitespace-pre-wrap leading-relaxed select-text">${escapeHtml(mp.notes)}</p>` : ""}
+        ${mp.notes ? `<p class="text-sm text-slate-200 whitespace-pre-wrap leading-relaxed select-text">${escapeHtml(mp.notes)}</p>` : ""}
         <div>
           <button
             type="button"
             onclick="jumpFromCalendarToMap('${mp.mapId}', '${mp.id}')"
-            class="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-semibold transition cursor-pointer"
+            class="text-xs px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-semibold transition cursor-pointer"
           >
             🗺️ Open on ${escapeHtml(mapName)} →
           </button>
@@ -1275,11 +1430,20 @@ function submitCalendarDayPin() {
   if (!activeModalDate) return;
   const title = document.getElementById("cal-pin-title").value.trim();
   const category = normalizeCategory(document.getElementById("cal-pin-category").value);
-  const mapId = document.getElementById("cal-pin-map-link").value || "";
-  const targetPinId = mapId ? (document.getElementById("cal-pin-target-pin").value || "") : "";
   const body = document.getElementById("cal-pin-body").value.trim();
 
   if (!title) return;
+
+  // If user selected a map in the dropdown and forgot to click "+ Link Pin", include it automatically
+  const pendingDropdownMap = document.getElementById("cal-pin-map-link").value;
+  const pendingDropdownPin = document.getElementById("cal-pin-target-pin").value || "";
+  const finalLinks = draftCalendarMapLinks.map((lk) => ({ ...lk }));
+  if (
+    pendingDropdownMap &&
+    !finalLinks.some((lk) => lk.mapId === pendingDropdownMap && lk.pinId === pendingDropdownPin)
+  ) {
+    finalLinks.push({ mapId: pendingDropdownMap, pinId: pendingDropdownPin });
+  }
 
   const dateKey = makeDateKey(activeModalDate.year, activeModalDate.monthId, activeModalDate.day);
   if (!personalCalendarPins[dateKey]) {
@@ -1293,8 +1457,7 @@ function submitCalendarDayPin() {
         ...personalCalendarPins[dateKey][idx],
         title,
         category,
-        mapId,
-        targetPinId,
+        linkedMapPins: finalLinks,
         body,
         updatedAt: Date.now()
       };
@@ -1304,8 +1467,7 @@ function submitCalendarDayPin() {
       id: `cal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title,
       category,
-      mapId,
-      targetPinId,
+      linkedMapPins: finalLinks,
       body,
       createdAt: Date.now()
     });
@@ -1330,11 +1492,59 @@ function deleteCalendarDayPin(dateKey, pinId) {
 }
 
 // =========================================================
-// UNIFIED CAMPAIGN JOURNAL (MAPS + CALENDAR + MULTI-SORT)
+// UNIFIED DOCKABLE CAMPAIGN JOURNAL (OVERLAY OR PINNED SIDE)
 // =========================================================
-function toggleSidebar() {
+function applyJournalLayoutClasses() {
   const sb = document.getElementById("pin-sidebar");
-  sb.classList.toggle("translate-x-full");
+  const dockBtn = document.getElementById("btn-dock-journal");
+  const dockLabel = document.getElementById("dock-journal-label");
+  if (!sb) return;
+
+  if (!isJournalOpen) {
+    sb.classList.add("translate-x-full", "absolute");
+    sb.classList.remove("relative", "translate-x-0");
+  } else if (isJournalDocked && window.innerWidth >= 1024) {
+    sb.classList.remove("translate-x-full", "absolute");
+    sb.classList.add("relative", "translate-x-0");
+  } else {
+    sb.classList.remove("translate-x-full", "relative");
+    sb.classList.add("absolute", "translate-x-0");
+  }
+
+  if (dockBtn && dockLabel) {
+    if (isJournalDocked) {
+      dockBtn.className = "hidden lg:flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 border border-amber-400 text-xs font-bold transition cursor-pointer";
+      dockLabel.innerText = "Unpin";
+    } else {
+      dockBtn.className = "hidden lg:flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold transition cursor-pointer";
+      dockLabel.innerText = "Pin Side";
+    }
+  }
+
+  if (mapInstance && activeView === "maps") {
+    setTimeout(() => mapInstance.invalidateSize(), 220);
+  }
+}
+
+function toggleSidebar() {
+  isJournalOpen = !isJournalOpen;
+  if (!isJournalOpen && isJournalDocked) {
+    isJournalDocked = false;
+    localStorage.setItem(STORAGE_KEYS.JOURNAL_DOCKED, "false");
+  }
+  applyJournalLayoutClasses();
+  if (isJournalOpen) {
+    renderSidebarPins();
+  }
+}
+
+function toggleJournalDock() {
+  isJournalDocked = !isJournalDocked;
+  if (isJournalDocked) {
+    isJournalOpen = true;
+  }
+  localStorage.setItem(STORAGE_KEYS.JOURNAL_DOCKED, String(isJournalDocked));
+  applyJournalLayoutClasses();
   renderSidebarPins();
 }
 
@@ -1344,9 +1554,9 @@ function setJournalSourceFilter(source) {
     const btn = document.getElementById(`journal-source-${key}`);
     if (!btn) return;
     if (key === source) {
-      btn.className = "flex-1 py-1 rounded-md font-bold bg-amber-500 text-slate-950 transition cursor-pointer";
+      btn.className = "flex-1 py-1.5 rounded-md font-bold bg-amber-500 text-slate-950 transition cursor-pointer";
     } else {
-      btn.className = "flex-1 py-1 rounded-md font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer";
+      btn.className = "flex-1 py-1.5 rounded-md font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer";
     }
   });
 
@@ -1373,11 +1583,11 @@ function setSidebarMapScope(scope) {
   const btnAll = document.getElementById("sidebar-btn-all-maps");
 
   if (scope === "current") {
-    btnCur.className = "flex-1 py-1 rounded-md font-bold bg-slate-800 text-amber-300 transition cursor-pointer";
-    btnAll.className = "flex-1 py-1 rounded-md font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer";
+    btnCur.className = "flex-1 py-1.5 rounded-md font-bold bg-slate-800 text-amber-300 transition cursor-pointer";
+    btnAll.className = "flex-1 py-1.5 rounded-md font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer";
   } else {
-    btnAll.className = "flex-1 py-1 rounded-md font-bold bg-slate-800 text-amber-300 transition cursor-pointer";
-    btnCur.className = "flex-1 py-1 rounded-md font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer";
+    btnAll.className = "flex-1 py-1.5 rounded-md font-bold bg-slate-800 text-amber-300 transition cursor-pointer";
+    btnCur.className = "flex-1 py-1.5 rounded-md font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer";
   }
 
   renderSidebarPins();
@@ -1393,7 +1603,8 @@ function getAllCalendarJournalItems() {
     const monthObj = findMonthById(monthId);
     const monthName = monthObj ? monthObj.name : `Month ${monthId}`;
 
-    pinList.forEach((p) => {
+    pinList.forEach((rawPin) => {
+      const p = normalizeCalendarPinRecord(rawPin);
       items.push({
         source: "calendar",
         id: p.id,
@@ -1408,8 +1619,7 @@ function getAllCalendarJournalItems() {
         dateKey,
         dateLabel: `${monthName} ${day}, Year ${year} PS`,
         sortDateValue: year * 10000 + monthId * 100 + day,
-        mapId: p.mapId || "",
-        targetPinId: p.targetPinId || ""
+        linkedMapPins: p.linkedMapPins
       });
     });
   });
@@ -1451,9 +1661,11 @@ function renderSidebarPins() {
 
   const mapItems = rawMapPins.map((p) => {
     const mapCfg = CONFIG.maps[p.mapId];
-    const hasDate = p.linkedDate && p.linkedDate.year && p.linkedDate.monthId && p.linkedDate.day;
-    const sortDateValue = hasDate
-      ? Number(p.linkedDate.year) * 10000 + Number(p.linkedDate.monthId) * 100 + Number(p.linkedDate.day)
+    const dates = Array.isArray(p.linkedDates) ? p.linkedDates : [];
+    const sortedDates = [...dates].sort((a, b) => a.year - b.year || a.monthId - b.monthId || a.day - b.day);
+    const earliest = sortedDates[0];
+    const sortDateValue = earliest
+      ? Number(earliest.year) * 10000 + Number(earliest.monthId) * 100 + Number(earliest.day)
       : Number.MAX_SAFE_INTEGER;
 
     return {
@@ -1467,8 +1679,8 @@ function renderSidebarPins() {
       mapName: mapCfg ? mapCfg.name : p.mapId,
       lat: p.lat,
       lng: p.lng,
-      linkedDate: p.linkedDate || null,
-      dateLabel: hasDate ? formatLinkedDateLabel(p.linkedDate) : "",
+      linkedDates: sortedDates,
+      dateLabels: sortedDates.map(formatLinkedDateLabel),
       sortDateValue
     };
   });
@@ -1482,19 +1694,17 @@ function renderSidebarPins() {
     if (scopeFilter === "personal" && item.isOfficial) return false;
 
     if (!query) return true;
-    const haystack = [
-      item.title,
-      item.notes,
-      item.category,
-      item.mapName || "",
-      item.dateLabel || ""
-    ]
+    const extraDates = item.dateLabels ? item.dateLabels.join(" ") : item.dateLabel || "";
+    const extraMaps = item.linkedMapPins
+      ? item.linkedMapPins.map(formatMapPinLinkLabel).join(" ")
+      : item.mapName || "";
+    const haystack = [item.title, item.notes, item.category, extraMaps, extraDates]
       .join(" ")
       .toLowerCase();
     return haystack.includes(query);
   });
 
-  // 4. Apply Multi-Mode Sort (Default | Date | Name | Type)
+  // 4. Apply Multi-Mode Sort
   if (journalSortMode === "name") {
     combined.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
   } else if (journalSortMode === "type") {
@@ -1510,7 +1720,6 @@ function renderSidebarPins() {
         a.title.localeCompare(b.title, undefined, { sensitivity: "base" })
     );
   } else {
-    // Default: Maps first, then Calendar chronologically
     combined.sort((a, b) => {
       if (a.source !== b.source) return a.source === "map" ? -1 : 1;
       if (a.source === "calendar" && b.source === "calendar") {
@@ -1521,7 +1730,7 @@ function renderSidebarPins() {
   }
 
   if (combined.length === 0) {
-    container.innerHTML = `<div class="text-slate-500 italic text-center py-10 text-xs">No matching entries in your Campaign Journal.</div>`;
+    container.innerHTML = `<div class="text-slate-500 italic text-center py-10 text-sm">No matching entries in your Campaign Journal.</div>`;
     return;
   }
 
@@ -1529,16 +1738,26 @@ function renderSidebarPins() {
   combined.forEach((item) => {
     const cat = PIN_CATEGORIES[item.category] || PIN_CATEGORIES.Note;
     const card = document.createElement("div");
-    card.className = "bg-slate-900/80 p-3 rounded-xl border border-slate-800 hover:border-slate-700 flex flex-col gap-1.5 transition cursor-pointer";
+    card.className = "bg-slate-900/90 p-3.5 rounded-xl border border-slate-800 hover:border-slate-700 flex flex-col gap-2 transition cursor-pointer";
 
     if (item.source === "map") {
+      const dateBadges =
+        item.dateLabels.length > 0
+          ? `<div class="flex flex-wrap gap-1">${item.dateLabels
+              .map(
+                (lbl) =>
+                  `<span class="text-xs px-2 py-0.5 rounded bg-sky-950/70 text-sky-300 border border-sky-800/60 font-mono-math">📅 ${escapeHtml(lbl)}</span>`
+              )
+              .join("")}</div>`
+          : "";
+
       card.innerHTML = `
-        <div class="flex items-start justify-between gap-1">
-          <div class="flex items-center gap-1.5 min-w-0">
-            <span class="text-base shrink-0">${cat.icon}</span>
+        <div class="flex items-start justify-between gap-1.5">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-lg shrink-0">${cat.icon}</span>
             <div class="min-w-0">
-              <h4 class="font-bold text-xs text-slate-100 font-serif-title truncate">${escapeHtml(item.title)}</h4>
-              <span class="text-[10px] text-slate-400 block truncate">
+              <h4 class="font-bold text-sm text-slate-100 font-serif-title truncate">${escapeHtml(item.title)}</h4>
+              <span class="text-xs text-slate-400 block truncate">
                 ${cat.label} · 🗺️ ${escapeHtml(item.mapName)} · ${item.isOfficial ? "👑 World Lore" : "📌 My Pin"}
               </span>
             </div>
@@ -1546,12 +1765,12 @@ function renderSidebarPins() {
           ${
             item.isOfficial
               ? ""
-              : `<button type="button" onclick="event.stopPropagation(); deletePersonalMapPin('${item.id}')" class="text-slate-500 hover:text-rose-400 text-xs px-1 shrink-0 cursor-pointer">✕</button>`
+              : `<button type="button" onclick="event.stopPropagation(); deletePersonalMapPin('${item.id}')" class="text-slate-500 hover:text-rose-400 text-sm px-1 shrink-0 cursor-pointer">✕</button>`
           }
         </div>
-        ${item.notes ? `<p class="text-[11px] text-slate-300 line-clamp-2">${escapeHtml(item.notes)}</p>` : ""}
-        ${item.dateLabel ? `<div class="text-[10px] text-sky-300 font-mono-math">📅 ${escapeHtml(item.dateLabel)}</div>` : ""}
-        <div class="flex items-center justify-end text-[10px] text-amber-400 font-semibold pt-1 border-t border-slate-800/60">
+        ${item.notes ? `<p class="text-sm text-slate-300 line-clamp-3 leading-relaxed">${escapeHtml(item.notes)}</p>` : ""}
+        ${dateBadges}
+        <div class="flex items-center justify-end text-xs text-amber-400 font-semibold pt-1.5 border-t border-slate-800/60">
           <span>Open on Map →</span>
         </div>
       `;
@@ -1568,23 +1787,32 @@ function renderSidebarPins() {
             if (leafletMarkers[item.id]) leafletMarkers[item.id].openPopup();
           }
         }
-        if (window.innerWidth < 640) toggleSidebar();
+        if (!isJournalDocked && window.innerWidth < 1024) toggleSidebar();
       };
     } else {
-      const linkedMapCfg = item.mapId && CONFIG.maps[item.mapId] ? CONFIG.maps[item.mapId] : null;
+      const mapBadges =
+        item.linkedMapPins.length > 0
+          ? `<div class="flex flex-wrap gap-1">${item.linkedMapPins
+              .map(
+                (lk) =>
+                  `<span class="text-xs px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">🗺️ ${escapeHtml(formatMapPinLinkLabel(lk))}</span>`
+              )
+              .join("")}</div>`
+          : "";
+
       card.innerHTML = `
-        <div class="flex items-center justify-between gap-1">
-          <span class="text-[10px] font-mono-math text-amber-400 font-bold">
+        <div class="flex items-center justify-between gap-1.5">
+          <span class="text-xs font-mono-math text-amber-400 font-bold">
             📅 ${escapeHtml(item.dateLabel)}
           </span>
-          <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-bold">
+          <span class="text-xs px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-bold">
             ${cat.icon} ${cat.label}
           </span>
         </div>
-        <h4 class="font-bold text-xs text-slate-100">${escapeHtml(item.title)}</h4>
-        ${item.notes ? `<p class="text-[11px] text-slate-300 line-clamp-2">${escapeHtml(item.notes)}</p>` : ""}
-        ${linkedMapCfg ? `<div class="text-[10px] text-amber-300/90">🗺️ Linked: ${escapeHtml(linkedMapCfg.name)}</div>` : ""}
-        <div class="flex items-center justify-end text-[10px] text-emerald-300 font-semibold pt-1 border-t border-slate-800/60">
+        <h4 class="font-bold text-sm text-slate-100">${escapeHtml(item.title)}</h4>
+        ${item.notes ? `<p class="text-sm text-slate-300 line-clamp-3 leading-relaxed">${escapeHtml(item.notes)}</p>` : ""}
+        ${mapBadges}
+        <div class="flex items-center justify-end text-xs text-emerald-300 font-semibold pt-1.5 border-t border-slate-800/60">
           <span>Jump to Date →</span>
         </div>
       `;
@@ -1598,7 +1826,7 @@ function renderSidebarPins() {
           const targetCell = document.querySelector(`[data-date-key="${item.dateKey}"]`);
           if (targetCell) targetCell.scrollIntoView({ behavior: "smooth", block: "center" });
         }, 50);
-        if (window.innerWidth < 640) toggleSidebar();
+        if (!isJournalDocked && window.innerWidth < 1024) toggleSidebar();
       };
     }
 
@@ -1612,7 +1840,7 @@ function renderSidebarPins() {
 function exportAtlasBackup() {
   const payload = {
     app: "Ashtapor World Atlas",
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     mapPins: personalMapPins,
     calendarNotes: personalCalendarPins
@@ -1643,10 +1871,7 @@ function importAtlasBackup(event) {
         const existingIds = new Set(personalMapPins.map((p) => p.id));
         parsed.mapPins.forEach((pin) => {
           if (pin && pin.id && !existingIds.has(pin.id)) {
-            personalMapPins.push({
-              ...pin,
-              category: normalizeCategory(pin.category)
-            });
+            personalMapPins.push(normalizeMapPinRecord(pin));
           }
         });
       }
@@ -1658,10 +1883,7 @@ function importAtlasBackup(event) {
           const existingPinIds = new Set(personalCalendarPins[dateKey].map((p) => p.id));
           pinList.forEach((p) => {
             if (p && p.id && !existingPinIds.has(p.id)) {
-              personalCalendarPins[dateKey].push({
-                ...p,
-                category: normalizeCategory(p.category || p.tag)
-              });
+              personalCalendarPins[dateKey].push(normalizeCalendarPinRecord(p));
             }
           });
         });
